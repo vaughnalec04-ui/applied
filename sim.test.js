@@ -68,11 +68,26 @@ test('no alerts when the arrival rate is zero', () => {
   assert.equal(metrics(s).open, 0);
 });
 
+test('robots bid on one job at a time and rebid only after losing', () => {
+  const config = { ...defaults, policy: 'auction' };
+  const robots = [3, 2, 1].map((id) => ({ id, cell: docks[0], battery: id === 1 ? 70 : 100 }));
+  const jobs = [1, 2].map((id) => ({
+    id, cell: docks[0] + id, severity: id === 1 ? 3 : 1, confidence: 80, time: 0
+  }));
+  const winners = assign(robots, jobs, config, 0);
+  // R2 beats R1 on charge and R3 on the ID tie-break. R3 wins the remaining job.
+  assert.deepEqual(
+    winners.map(({ robot, alert, trip }) => [robot, alert, trip.round, trip.competingBids]),
+    [[2, 1, 1, 2], [3, 2, 2, 1]]
+  );
+  assert.deepEqual(assign([...robots].reverse(), [...jobs].reverse(), config, 0), winners);
+});
+
 test('one half-point below the reserve disqualifies an otherwise identical trip', () => {
   const r = { id: 1, cell: docks[0], battery: 100 };
   const a = { id: 1, cell: r.cell + 10, severity: 1, confidence: 50, time: 0 };
   r.battery -= quote(r, a, defaults).remaining - defaults.reserve;
-  for (const policy of ['battery', 'priority']) {
+  for (const policy of ['battery', 'priority', 'auction']) {
     const config = { ...defaults, policy };
     const [proposal] = assign([r], [a], config, 0);
     assert.equal(proposal.trip.remaining, defaults.reserve);
@@ -83,7 +98,7 @@ test('one half-point below the reserve disqualifies an otherwise identical trip'
 });
 
 test('an overloaded fleet preserves the return budget at each tick', () => {
-  for (const policy of ['battery', 'priority']) {
+  for (const policy of ['battery', 'priority', 'auction']) {
     const s = create({ policy, rate: 24, drain: 3, reserve: 20, duration: 5 });
     while (step(s)) {
       for (const r of s.robots) {

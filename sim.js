@@ -1,7 +1,12 @@
 // One tick is one second. The renderer never advances the simulation implicitly.
 const Sim = (() => {
   const seeds = [17, 42, 83];
-  const policies = { nearest: 'Nearest', battery: 'Battery-aware', priority: 'Priority' };
+  const policies = {
+    nearest: 'Nearest',
+    battery: 'Battery-aware',
+    priority: 'Priority',
+    auction: 'Robot auction'
+  };
   const defaults = {
     seed: 42,
     policy: 'battery',
@@ -127,16 +132,62 @@ const Sim = (() => {
     return { steps, back, cost, remaining, feasible: remaining >= c.reserve };
   }
 
-  // Central assignment. Eligible robot/alert pairs compete for both resources.
+  function priority(a, now) {
+    return a.severity * (0.25 + (0.75 * a.confidence) / 100) + (now - a.time) / 30;
+  }
+
+  // Each robot sees only its own state and the public alerts. It sends one bid.
+  function propose(r, alerts, c, now) {
+    let best = null;
+    for (const a of alerts) {
+      const trip = quote(r, a, c);
+      if (!trip.feasible) continue;
+      const margin = trip.remaining - c.reserve;
+      const bid = (priority(a, now) * (1 + margin / 100)) / (1 + trip.steps / 8);
+      if (!best || bid > best.trip.bid || (bid === best.trip.bid && a.id < best.alert)) {
+        best = { robot: r.id, alert: a.id, trip: { ...trip, bid } };
+      }
+    }
+    return best;
+  }
+
+  // Settle each alert independently. A winner commits before losers can rebid.
+  function auction(robots, waiting, c, now) {
+    const pairs = [];
+    for (let round = 1; robots.length && waiting.length; round++) {
+      const bids = new Map();
+      for (const r of robots) {
+        const offer = propose(r, waiting, c, now);
+        if (!offer) continue;
+        if (!bids.has(offer.alert)) bids.set(offer.alert, []);
+        bids.get(offer.alert).push(offer);
+      }
+      if (!bids.size) break;
+      const winners = new Set();
+      for (const offers of bids.values()) {
+        offers.sort((p, q) => q.trip.bid - p.trip.bid || p.robot - q.robot);
+        const winner = offers[0];
+        winner.trip.round = round;
+        winner.trip.competingBids = offers.length - 1;
+        winners.add(winner.robot);
+        pairs.push(winner);
+      }
+      waiting = waiting.filter((a) => !bids.has(a.id));
+      robots = robots.filter((r) => !winners.has(r.id));
+    }
+    return pairs;
+  }
+
   // Return proposals without mutating either input.
   function assign(robots, waiting, c, now) {
+    if (c.policy === 'auction') return auction(robots, waiting, c, now);
+    // The centralized policies rank all eligible robot/alert pairs together.
     const options = [];
     for (const r of robots) {
       for (const a of waiting) {
         const trip = quote(r, a, c);
         if (c.policy !== 'nearest' && !trip.feasible) continue;
-        const priority = a.severity * (0.25 + (0.75 * a.confidence) / 100) + (now - a.time) / 30;
-        const score = c.policy === 'priority' ? priority / (1 + trip.steps / 8) : -trip.steps;
+        const score = c.policy === 'priority' ? priority(a, now) / (1 + trip.steps / 8) : -trip.steps;
         options.push({ robot: r.id, alert: a.id, trip, score });
       }
     }
