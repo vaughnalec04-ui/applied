@@ -1,25 +1,18 @@
 # Warehouse dispatch
 
-A one-second, grid-based simulator for testing dispatch decisions under uncertain sensor reports. Four standard policies and two experimental controls see the same arrivals, starting fleet, racks, chargers and battery costs. The primary question is how many genuine incidents the fleet can verify without losing robots.
+A browser-based simulator for comparing dispatch policies on a warehouse floor. Each policy sees the same starting fleet and sensor reports. The simulator tracks verified incidents, response times, energy use and stranded robots.
+
+The [engineering review](REVIEW.md) covers the model assumptions, allocation algorithms, benchmark results and limitations.
 
 ## Run
 
-Open `index.html` directly or serve the project on a stable local origin for saved runs.
+Open `index.html` in Chrome. No build or package installation is required.
+
+For a consistent browser origin across sessions, run the following command from the project directory and open [127.0.0.1:8000](http://127.0.0.1:8000).
 
 ```sh
 python3 -m http.server 8000 --bind 127.0.0.1
 ```
-
-Visit [127.0.0.1:8000](http://127.0.0.1:8000). No build, API key or runtime package is required.
-
-- **Simulate** by selecting a robot, clicking a report on the map or opening **Alerts** for every report, including completed ones. The timeline supports Home, End and one-second arrow steps. Playback speed applies immediately.
-- **Parameters** edits a draft. Apply starts a new run. Choosing a seed resets the clock. Switching policy runs the same inputs from the start to the current second, preserving the selected robot.
-- **Compare policies** evaluates the four standard strategies on the preset seeds. **Compare alert** runs all six on a single workload. Pick report 21 on seed 42 to see a confirmation followed by a failed return.
-- **Batch experiment** inside Compare runs 1–250 scenarios with the selected policies and parameters. Supply a starting seed, an explicit list or a key for dispersed seeds. Switch between pooled results, scenario means, cumulative verification times and paired differences. In **Explore seeds**, select a measurement to open that run paused at 00:00.
-- **Saved experiments** in the batch dialog reloads results without running the batch. **Export JSON** includes the original baseline, parameters, seed list, model and policy versions, per-scenario results and pooled samples. For full replay, save the individual run.
-- **Run history** lists the latest 50 saves for this browser origin. Runs save on completion. **Save run** captures a checkpoint. Open a recording to inspect, step or replay up to its saved second. **Return to live run** restores the prior state paused. Check two completed runs for a paired comparison.
-
-See the [five-minute walkthrough](WALKTHROUGH.md) and [engineering review](REVIEW.md) for the failure case, decision traces, measured results and model limitations.
 
 ## Run headlessly
 
@@ -54,6 +47,4 @@ python3 experiment_browser_test.py http://127.0.0.1:8000
 | `app.js` | Playback clock, controls, modal lifetime and switching between live and recorded state |
 | `floor.js`, `view.js`, `reports.js` | Map, robot inspector, alert evidence and comparison tables |
 
-Use `Sim.create(config)` to start, `Sim.step(state)` for one second, and `Sim.seek(state, t)` to get the state at an integer timestamp. Always use the returned value of `seek` since rewinding recreates the live state. Use `Sim.compare(config, seeds, policyIds)` for paired estimates. Omit `policyIds` for the four standard policies. `Sim.replay(record, t)` reads a saved trace.
-
-A dispatch definition pairs an allocator with a scoring function, a name and a version. Return one pair per won job with its route quote, and report the actual submissions and winners. Add a small case that would distinguish it from the existing policies. Bump the policy version for allocation changes and the model version for changes to geometry, workload, timing or physics. Version the recording format independently.
+Dispatch policies combine a scoring function with an allocation mechanism. The recording format, simulation model and individual policies are versioned separately. Replay reads saved frames and decisions directly.
