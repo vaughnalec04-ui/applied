@@ -66,8 +66,6 @@ const View = (() => {
   }
 
   function describe(state, r) {
-    if (state.time === state.end && r.mode !== 'stranded')
-      return 'Run complete. This is the final robot state.';
     const job = state.alerts[r.task - 1];
     if (job) {
       const trip = r.trip;
@@ -75,7 +73,7 @@ const View = (() => {
         trip.remaining < 0
           ? 'Short by ' + -trip.remaining + ' points'
           : trip.remaining + '% projected at dock';
-      return `<strong>${job.type} #${job.id} · ${r.path.length + r.left}s to finish</strong>
+      return `<strong><button class="textLink" data-alert="${job.id}">${job.type} #${job.id}</button> · ${state.time === state.end ? 'unfinished' : r.path.length + r.left + 's left'}</strong>
       ${
         trip.bid === undefined
           ? 'Severity ' + job.severity + '/3 · ' + job.confidence + '% sensor score'
@@ -97,6 +95,7 @@ const View = (() => {
     }
     if (r.mode === 'stranded')
       return 'Insufficient energy for the next action. Unfinished work goes back in the queue.';
+    if (state.time === state.end) return 'Run ended before another assignment.';
     return state.alerts.some((a) => a.status === 'waiting')
       ? 'No waiting trip fits this robot’s charge budget.'
       : 'Available for the next alert.';
@@ -115,25 +114,32 @@ const View = (() => {
     $('log').hidden = !$('stats').hidden;
     $('detail').hidden = $('clear').hidden = !robot;
     if ($('log').hidden) return;
-    if (robot) $('detail').innerHTML = describe(state, robot);
-    const events = robot ? state.log.filter((e) => e.id === selected) : state.log;
+    if (robot) {
+      const motion = (robot.seconds.travel + robot.seconds.return) * state.config.drain;
+      const scan = robot.seconds.inspect * Sim.scanDrain;
+      $('detail').innerHTML =
+        describe(state, robot) + `<div class="cost">Used · ${motion} travel + ${scan} scan pts</div>`;
+    }
+    const events = robot ? state.events.filter((e) => e.id === selected) : state.events;
     const log = $('log');
     if (playing && log.scrollTop > 0) return;
     log.innerHTML =
       events
-        .slice(0, 60)
+        .slice(-60)
+        .reverse()
         .map(
           (e) => `<div class="event ${e.kind}">
-    <time>${clock(e.time)}</time><b>R${two(e.id)}</b><span>${e.text}</span></div>`
+    <time>${clock(e.time)}</time><b>R${two(e.id)}</b><span>${e.alert ? `<button class="textLink" data-alert="${e.alert}">${e.text}</button>` : e.text}</span></div>`
         )
         .join('') || '<p class="empty">No activity yet.</p>';
   }
 
   function setRange(el) {
-    el.style.setProperty('--pos', ((el.value - el.min) / (el.max - el.min)) * 100 + '%');
+    el.style.setProperty('--pos', ((el.value - el.min) / (el.max - el.min || 1)) * 100 + '%');
   }
   function render(state, selected, activity, playing, fraction) {
     const totals = Sim.metrics(state);
+    $('inspectAlerts').disabled = state.alerts.length === 0;
     $('tip').hidden = true;
     $('stats').innerHTML = stats
       .map(

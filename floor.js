@@ -49,21 +49,26 @@ const Floor = (() => {
   function drawAlerts(s) {
     const marks = new Map();
     for (const a of s.alerts) {
-      if (a.finished !== undefined || s.robots.some((r) => r.task === a.id && r.mode === 'inspect'))
-        continue;
+      if (a.finished !== undefined && s.time - a.finished >= 4) continue;
       const group = marks.get(a.cell) || [];
       group.push(a);
       marks.set(a.cell, group);
     }
     el('alerts').innerHTML = [...marks]
       .map(([n, jobs]) => {
-        const a = jobs[0],
-          multiple = jobs.length > 1;
-        const fill = jobs.some((j) => j.status === 'assigned') ? '#ed9b38' : '#df7438';
-        return `<g data-alert="${a.id}" transform="translate(${X(n)},${Y(n)})">
+        const active = jobs.filter((j) => !j.finished);
+        const a = active.find((j) => j.status === 'assigned') || active[0] || jobs.at(-1);
+        const waiting = a.status === 'waiting';
+        const fill = waiting ? '#b94e20' : '#ed9b38';
+        const resolved = a.status === 'confirmed' ? '#45632f' : '#657061';
+        const marker = active.length
+          ? `
         <circle r="20" fill="${fill}" fill-opacity=".11"/>
-        <rect x="-10.8" y="-10.8" width="21.6" height="21.6" rx="3" transform="rotate(45)" fill="${fill}" stroke="#fffaf2" stroke-width="1.5"/>
-        <text text-anchor="middle" y="6" fill="#3b2502" font-weight="bold" font-size="17">${multiple ? jobs.length : '!'}</text></g>`;
+        <rect x="-10.8" y="-10.8" width="21.6" height="21.6" rx="3" transform="rotate(45)" fill="${waiting ? '#fffaf1' : fill}" stroke="${waiting ? fill : '#fffaf2'}" stroke-width="2"/>
+        <text text-anchor="middle" y="6" fill="${waiting ? fill : '#3b2502'}" font-weight="bold" font-size="17">${active.length > 1 ? active.length : '!'}</text>`
+          : `<circle r="13" fill="#fff" stroke="${resolved}" stroke-width="2"/>
+         <path d="${a.status === 'confirmed' ? 'M-7 0l5 5 9-10' : 'M-5 -5l10 10M5 -5l-10 10'}" fill="none" stroke="${resolved}" stroke-width="3"/>`;
+        return `<g data-alert="${a.id}" transform="translate(${X(n)},${Y(n)})">${marker}</g>`;
       })
       .join('');
   }
@@ -83,6 +88,14 @@ const Floor = (() => {
       }
       const progress =
         r.mode === 'inspect' ? 1 - r.left / Sim.scanTime : r.mode === 'charge' ? r.battery / 100 : null;
+      const result = s.alerts.find(
+        (a) => a.finishedBy === r.id && a.cell === r.cell && a.finished && s.time - a.finished < 4
+      );
+      const badge =
+        result && !r.path.length
+          ? `<g transform="translate(16,-15)"><circle r="10" fill="#fff" stroke="${tint}"/>
+        <path d="${result.status === 'confirmed' ? 'M-5 0l4 4 6-8' : 'M-4 -4l8 8M4 -4l-8 8'}" fill="none" stroke="${tint}" stroke-width="2"/></g>`
+          : '';
       units.push(`<g id="unit${r.id}" data-id="${r.id}">
         ${focus ? '<circle r="27" fill="#405c2c1a" stroke="#4d702d" stroke-width="2"/>' : ''}
         ${
@@ -94,7 +107,7 @@ const Floor = (() => {
         }
         <rect x="-18" y="-14" width="36" height="28" rx="4" fill="#293921"/>
         <rect class="body" x="-15.5" y="-15.5" width="31" height="31" rx="6" fill="${tint}" stroke="#ffffff" stroke-width="2"/>
-        <text text-anchor="middle" y="5.4" fill="#ffffff" font-size="15" font-weight="bold">${two(r.id)}</text>
+        <text text-anchor="middle" y="5.4" fill="#ffffff" font-size="15" font-weight="bold">${two(r.id)}</text>${badge}
       </g>`);
     }
     el('routes').innerHTML = paths.join('');

@@ -1,7 +1,11 @@
-/* global Sim, RunStore, Floor, View */
+/* global Sim, RunStore, Floor, View, Reports */
 const $ = (id) => document.getElementById(id);
 const { clock, two, icon, modes, setRange } = View;
 let state;
+let recording = null;
+let live = null;
+const limit = () => recording?.time ?? state.end;
+
 let activity = false;
 let selected = null,
   playing = false,
@@ -9,12 +13,15 @@ let selected = null,
   previous = 0;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 
+const completed = new WeakSet();
 function render() {
+  $('save').disabled = completed.has(state);
   View.render(state, selected, activity, playing, reduced.matches ? 0 : fraction);
 }
 
 function playback(run) {
-  const done = state.time === state.end;
+  const done = state.time === limit();
+  $('play').disabled = limit() === 0;
   playing = run && !done;
   previous = performance.now();
   $('step').disabled = done;
@@ -27,11 +34,12 @@ function frame(now) {
   if (playing && !document.hidden) {
     fraction += (Math.max(0, Math.min(now - previous, 250)) * Number($('speed').value)) / 1000;
     const changed = fraction >= 1;
-    while (fraction >= 1 && state.time < state.end) {
-      Sim.step(state);
-      fraction--;
+    const target = Math.min(state.time + Math.floor(fraction), limit());
+    if (changed) {
+      fraction -= target - state.time;
+      advanceTo(target);
     }
-    if (state.time === state.end) {
+    if (state.time === limit()) {
       fraction = 0;
       playback(false);
       saveRun();
@@ -45,19 +53,28 @@ function frame(now) {
 
 function restart(config, run = true) {
   state = Sim.create(config);
+  configure(run);
+}
+function configure(run) {
+  const config = state.config;
   activity = false;
+  $('replayBar').hidden = !recording;
+  $('save').hidden = Boolean(recording);
+  for (const button of [$('settings'), $('compare'), $('policy'), ...$('seeds').children])
+    button.disabled = Boolean(recording);
   $('notice').textContent = '';
   $('context').textContent = [
     config.fleet + (config.fleet === 1 ? ' robot' : ' robots'),
     config.rate + ' alerts/min',
+    config.drain + ' pts/cell',
     config.falseRate + '% false alarms',
     config.policy === 'nearest' ? 'No return check' : config.reserve + '% reserve'
   ].join('  ·  ');
   fraction = 0;
   selected = null;
   $('log').scrollTop = 0;
-  $('total').textContent = clock(state.end);
-  $('seek').max = state.end;
+  $('total').textContent = clock(limit());
+  $('seek').max = limit();
   $('policy').value = state.config.policy;
   for (const b of $('seeds').children)
     b.setAttribute('aria-pressed', Number(b.value) === state.config.seed);
@@ -65,8 +82,11 @@ function restart(config, run = true) {
   render();
 }
 
+function advanceTo(target) {
+  state = recording ? Sim.replay(recording, target) : Sim.seek(state, target);
+}
 function seek(target) {
-  state = Sim.seek(state, target);
+  advanceTo(target);
   fraction = 0;
   $('log').scrollTop = 0;
   playback(false);
@@ -82,10 +102,13 @@ $('step').onclick = () => {
   if (state.time === state.end) saveRun();
 };
 $('play').onclick = () => {
-  if (state.time === state.end) restart(state.config);
-  else playback(!playing);
+  if (state.time === limit()) {
+    if (recording) seek(0);
+    else restart(state.config, false);
+  }
+  playback(!playing);
 };
-$('reset').onclick = () => restart(state.config, false);
+$('reset').onclick = () => (recording ? seek(0) : restart(state.config, false));
 $('policy').innerHTML = Object.entries(Sim.policies)
   .map(([k, v]) => `<option value="${k}">${v}</option>`)
   .join('');
@@ -181,7 +204,10 @@ function modal(id) {
   const dialog = $(id),
     resume = playing;
   playback(false);
-  dialog.onclose = () => playback(resume);
+  dialog.onclose = () => {
+    if (!document.querySelector('dialog[open]')) playback(resume);
+  };
+  dialog.scrollTop = 0;
   dialog.showModal();
 }
 document.querySelectorAll('[data-close]').forEach((b) => (b.onclick = () => b.closest('dialog').close()));
@@ -200,77 +226,126 @@ $('params').onsubmit = (e) => {
   restart(config);
 };
 
-function compare(all) {
-  const seeds = all ? Sim.seeds : [state.config.seed];
-  $('scope').innerHTML =
-    `<button aria-pressed="${!all}">Seed ${state.config.seed}</button><button aria-pressed="${all}">All 3 seeds</button>`;
-  $('scope').firstChild.onclick = () => compare(false);
-  $('scope').lastChild.onclick = () => compare(true);
-  let failure;
-  const rows = Object.entries(Sim.policies).map(([policy, name]) => {
-    const t = Sim.evaluate({ ...state.config, policy }, seeds);
-    if (!all && policy === 'nearest') failure = t.firstFailure;
-    const mean = t.mean === null ? '—' : Math.round(t.mean) + 's';
-    return `<tr><td>${name}</td><td><strong>${t.confirmed} / ${t.real}</strong></td><td>${t.falseAlarms}</td>
-      <td>${t.open}</td><td class="${t.stranded ? 'danger' : ''}">${t.stranded}</td>
-      <td>${mean}</td><td>${t.energy.toLocaleString('en-US')}</td></tr>`;
-  });
-  $('failure').hidden = !failure;
-  if (failure) {
-    $('failure').innerHTML = `<span>Nearest stranded R${two(failure.robot)} at ${clock(failure.end)}.</span>
-      <button>View assignment at ${clock(failure.start)}</button>`;
-    $('failure').querySelector('button').onclick = () => {
-      $('comparison').onclose = null;
-      $('comparison').close();
-      if (document.body.classList.contains('focus')) $('expand').click();
-      restart({ ...state.config, policy: 'nearest' }, false);
-      seek(failure.start);
-      selectRobot(failure.robot);
-    };
-  }
-  $('results').innerHTML =
-    `<p>${seeds.length} run${all ? 's' : ''} per policy · ${state.config.fleet} robots per run · ${state.config.duration} min each</p>
-    <table><thead><tr><th>Policy</th><th>Confirmed / real</th><th>False</th><th>Open</th><th>Stranded</th><th>Mean time</th><th>Energy</th></tr></thead>
-    <tbody>${rows.join('')}</tbody></table>`;
+function inspectAlert(id) {
+  modal('inspection');
+  Reports.alerts(state, id);
 }
+$('inspectAlerts').onclick = () =>
+  inspectAlert(state.robots.find((r) => r.id === selected)?.task ?? state.alerts.at(-1).id);
+$('alerts').onpointerdown =
+  $('detail').onclick =
+  $('log').onclick =
+    (event) => {
+      const mark = event.target.closest('[data-alert]');
+      if (mark) inspectAlert(Number(mark.dataset.alert));
+    };
 $('compare').onclick = () => {
   modal('comparison');
-  compare(false);
+  Reports.benchmark(state.config, (failure) => {
+    $('comparison').onclose = null;
+    $('comparison').close();
+    if (document.body.classList.contains('focus')) $('expand').click();
+    restart({ ...state.config, seed: failure.seed, policy: 'nearest' }, false);
+    seek(failure.start);
+    selectRobot(failure.robot);
+  });
 };
-// Store a compact experiment record on completion or at a manual checkpoint.
+
 async function saveRun() {
   const run = state;
+  if (recording || completed.has(run)) return;
+  if (run.time === run.end) {
+    completed.add(run);
+    $('save').disabled = true;
+  }
+  $('notice').textContent = 'Saving…';
   const item = await RunStore.save(run);
   if (run !== state) return;
   $('notice').textContent = RunStore.persistent ? 'Saved at ' + clock(item.time) : 'Saved in this tab only';
 }
 $('save').onclick = saveRun;
+
+function openReplay(item) {
+  const snapshot = Sim.replay(item);
+  live ??= {
+    state,
+    selected,
+    activity,
+    fraction,
+    speed: $('speed').value,
+    notice: $('notice').textContent
+  };
+  recording = item;
+  state = snapshot;
+  $('archive').onclose = null;
+  $('archive').close();
+  $('recordLabel').textContent =
+    `Recorded ${item.time === item.end ? 'run' : 'checkpoint'} · ${item.id.slice(0, 6)} · ${Sim.policies[item.config.policy]} v${item.policyVersion} · Seed ${item.config.seed}`;
+  configure(false);
+}
+$('exitReplay').onclick = () => {
+  recording = null;
+  state = live.state;
+  $('speed').value = live.speed;
+  configure(false);
+  ({ selected, activity, fraction } = live);
+  $('notice').textContent = live.notice;
+  live = null;
+  render();
+};
+
+// Ignore asynchronous reads from an archive that has been closed or reopened.
+let archiveVersion = 0;
 $('runs').onclick = async () => {
+  const version = ++archiveVersion;
+  const current = () => $('archive').open && version === archiveVersion;
   modal('archive');
   $('saved').textContent = 'Loading…';
+  $('compareSaved').disabled = true;
   const records = await RunStore.list();
+  if (!current()) return;
   $('storageNote').textContent = RunStore.persistent
-    ? 'Completed runs save automatically in this browser. Save a checkpoint at any time. Showing the latest 50.'
-    : 'Browser storage is unavailable. Runs are kept only while this tab stays open.';
+    ? 'Completed runs save automatically in this browser. The latest 50 runs and checkpoints appear here.'
+    : 'Storage unavailable. New saves last only while this tab stays open.';
   $('saved').textContent = records.length ? '' : 'No runs saved yet.';
+  const checked = () => [...$('saved').querySelectorAll('input:checked')];
+  $('saved').onchange = () => {
+    const count = checked().length;
+    $('compareSaved').disabled = count !== 2;
+    for (const box of $('saved').querySelectorAll('input:not(:checked)')) box.disabled = count === 2;
+  };
+  async function load(ids, display) {
+    const items = await Promise.all(ids.map((id) => RunStore.load(id)));
+    if (!current()) return;
+    if (items.includes(null)) {
+      $('storageNote').textContent =
+        'Recording unavailable or incompatible. Its summary is still available.';
+      return;
+    }
+    display(items);
+  }
+  $('compareSaved').onclick = () =>
+    load(
+      checked().map((box) => box.value),
+      (items) => {
+        Reports.saved(items);
+        modal('comparison');
+      }
+    );
   for (const item of records) {
-    const row = document.createElement('div'),
-      c = item.config,
+    const row = document.createElement('div');
+    const c = item.config,
       m = item.metrics;
-    const current = RunStore.compatible(item);
+    const compatible = RunStore.compatible(item);
+    const name = Sim.policies[c.policy] + ' v' + item.policyVersion + ' · Seed ' + c.seed;
     row.className = 'saved';
-    row.innerHTML = `<div><strong>${Sim.policies[c.policy]} v${item.policyVersion} · Seed ${c.seed}</strong>
-      <small>${new Date(item.createdAt).toLocaleString()} · ${c.fleet} robots<br>
+    row.innerHTML = `${compatible && item.time === item.end ? `<input type="checkbox" value="${item.id}" aria-label="Compare ${name}">` : '<span class="spacer"></span>'}
+      <div><strong>${name}</strong>
+      <small>${new Date(item.createdAt).toLocaleString()} · ${c.fleet} robots · Engine ${item.modelVersion}<br>
       ${m.confirmed} confirmed · ${m.open} open · ${m.stranded} stranded</small></div>
       <time>${clock(item.time)} / ${clock(item.end)}</time>
-      <button ${current ? '' : 'disabled'}>${current ? 'Open' : 'Older version'}</button>`;
-    row.querySelector('button').onclick = () => {
-      $('archive').onclose = null;
-      $('archive').close();
-      restart(c, false);
-      seek(item.time);
-      $('notice').textContent = 'Restored at ' + clock(item.time);
-    };
+      <button ${compatible ? '' : 'disabled'}>${compatible ? 'Open' : 'Summary only'}</button>`;
+    row.querySelector('button').onclick = () => load([item.id], ([record]) => openReplay(record));
     $('saved').append(row);
   }
 };

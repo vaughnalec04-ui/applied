@@ -10,10 +10,13 @@
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23161913'/%3E%3Cpath fill='%23d0e889' d='M3 6h19l7 10-7 10H3l4-6h12l3-4-3-4H7z'/%3E%3C/svg%3E"
     />
     <script defer src="dispatch.js"></script>
+    <script defer src="scenario.js"></script>
+    <script defer src="metrics.js"></script>
     <script defer src="sim.js"></script>
     <script defer src="history.js"></script>
     <script defer src="floor.js"></script>
     <script defer src="view.js"></script>
+    <script defer src="reports.js"></script>
     <script defer src="app.js"></script>
   </head>
   <body>
@@ -37,14 +40,19 @@
     </header>
 
     <main class="wrap">
+      <div id="replayBar" hidden>
+        <span id="recordLabel"></span><button id="exitReplay">Return to live run</button>
+      </div>
       <div class="workspace">
         <section class="mapPanel">
           <div class="tools">
-            <label class="policyControl"
+            <label
+              class="policyControl"
+              title="A policy change runs the same scenario to the current second"
               >Policy
               <span class="select"><select id="policy" aria-label="Dispatch policy"></select></span>
             </label>
-            <div class="seedControl">
+            <div class="seedControl" title="Choose a seed to restart at 00:00">
               <span>Seed</span>
               <div role="group" id="seeds" aria-label="Scenario seed"></div>
             </div>
@@ -83,9 +91,11 @@
           </div>
           <div class="caption">
             <div class="legend">
-              <span><b class="unit"></b>Robot</span><span><b class="alert"></b>Alert</span>
+              <span><b class="unit"></b>Robot</span><span><b class="alert queued"></b>Waiting</span
+              ><span><b class="alert"></b>Assigned</span>
               <span><i data-icon="bolt"></i>Charger</span>
             </div>
+            <button id="inspectAlerts" class="plain">Alerts</button>
             <button id="about" class="plain" title="Model notes" aria-label="Model notes">
               <i data-icon="info"></i><span>Model notes</span>
             </button>
@@ -107,7 +117,7 @@
               <time id="total">10:00</time>
             </div>
             <label class="select"
-              ><select id="speed" aria-label="Playback speed">
+              ><select id="speed" aria-label="Playback speed" title="Playback speed changes immediately">
                 <option value="1">1×</option>
                 <option value="2" selected>2×</option>
                 <option value="5">5×</option>
@@ -161,7 +171,27 @@
       </div>
       <div class="copy">
         <p id="storageNote"></p>
+        <div class="pickRuns">
+          <span>Select two completed runs to compare.</span
+          ><button id="compareSaved" disabled>Compare selected</button>
+        </div>
         <div id="saved"></div>
+      </div>
+    </dialog>
+    <dialog id="inspection">
+      <div class="sectionHead">
+        <h2>Alert history</h2>
+        <button class="plain icon" data-close aria-label="Close"><i data-icon="close"></i></button>
+      </div>
+      <div class="copy">
+        <label class="select"><select id="alertChoice" aria-label="Alert"></select></label>
+        <div id="alertInfo"></div>
+        <div id="decisionPicker">
+          <label for="decisionChoice">Decision time</label>
+          <span class="select"><select id="decisionChoice"></select></span>
+        </div>
+        <div id="bids"></div>
+        <div id="outcome"></div>
       </div>
     </dialog>
     <dialog id="parameters">
@@ -172,6 +202,10 @@
             <i data-icon="close"></i>
           </button>
         </div>
+        <p class="help">
+          Apply to start at 00:00. On the map, seed changes restart the clock, policy changes keep the same
+          second and speed changes take effect immediately.
+        </p>
         <div id="fields"></div>
         <div class="dialogFoot">
           <button class="plain" type="button" id="defaults">Reset defaults</button>
@@ -195,8 +229,8 @@
         <h3>What the dispatcher sees</h3>
         <p>
           Each nonempty run starts with five reports and generates more at random intervals. A rate of zero
-          starts an empty run. The dispatcher gets a location, time, severity and noisy sensor score. Only
-          inspection reveals whether a report is real.
+          starts an empty run. The dispatcher gets a location, type, time, severity and noisy sensor score.
+          Only inspection reveals whether a report is real.
         </p>
         <h3>Assignment rules</h3>
         <p>
@@ -217,7 +251,7 @@
         </p>
         <h3>Reading the totals</h3>
         <p>
-          Open alerts include inspections in progress. Mean response measures time from report to
+          Open alerts include inspections in progress. Mean verification time measures time from report to
           confirmation for real incidents only. Energy counts movement and inspection, including trips back
           to charge. One full battery equals 100 points.
         </p>
@@ -225,17 +259,15 @@
     </dialog>
     <dialog id="comparison">
       <div class="sectionHead">
-        <h2>Compare policies</h2>
+        <h2 id="reportTitle">Compare policies</h2>
         <button class="plain icon" data-close aria-label="Close"><i data-icon="close"></i></button>
       </div>
       <div class="copy">
         <div id="scope"></div>
-        <div id="results"></div>
+        <p id="reportContext"></p>
         <div id="failure" hidden></div>
-        <p>
-          All policies receive the same reports. Mean time includes only confirmed incidents. Energy is
-          measured in battery points. A full charge is 100 points.
-        </p>
+        <div id="results"></div>
+        <p id="definitions"></p>
       </div>
     </dialog>
   </body>

@@ -1,126 +1,174 @@
 /* global Sim */
-// Store the inputs and a result snapshot. Replaying a matching version regenerates
-// the entire workload from config.seed, independent of the browser frame rate.
 const RunStore = (() => {
-  const { modelVersion, policyVersions } = Sim;
-  let db,
-    opening,
-    sequence = 0;
+  const engine = typeof module === 'undefined' ? Sim : require('./sim.js');
+  const memory = new Map();
   const maxRecent = 50;
-  let recent = [];
+  let db, opening;
+  let writable = true;
 
-  function valid(record) {
-    const { id, createdAt, config, time, end, metrics, firstFailure } = record ?? {};
+  function init() {
+    return (opening ??= new Promise((resolve, reject) => {
+      const request = indexedDB.open('warehouse-dispatch', 2);
+      request.onupgradeneeded = () => {
+        const database = request.result;
+        // Keep the v1 summaries. They have no trace and cannot be replayed.
+        const runs = database.objectStoreNames.contains('runs')
+          ? request.transaction.objectStore('runs')
+          : database.createObjectStore('runs', { keyPath: 'id' });
+        if (!runs.indexNames.contains('byDate')) runs.createIndex('byDate', 'createdAt');
+        if (!database.objectStoreNames.contains('traces')) database.createObjectStore('traces');
+      };
+      request.onerror = request.onblocked = reject;
+      request.onsuccess = () => {
+        if (!writable) return request.result.close();
+        db = request.result;
+        db.onversionchange = () => {
+          db.close();
+          db = null;
+        };
+        db.onclose = () => {
+          db = null;
+        };
+        resolve();
+      };
+    }).catch(() => {
+      writable = false;
+    }));
+  }
+
+  // A request's success can precede a transaction rollback (e.g. quota exceeded).
+  function transaction(names, mode, perform) {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(names, mode);
+      tx.onabort = () => reject(tx.error);
+      try {
+        perform(tx);
+        tx.oncomplete = () => resolve();
+      } catch (error) {
+        tx.abort();
+        reject(error);
+      }
+    });
+  }
+
+  async function read(store, operation) {
+    if (!db) return;
+    try {
+      await transaction([store], 'readonly', (tx) => operation(tx.objectStore(store)));
+    } catch {
+      writable = false;
+    }
+  }
+
+  function validSummary(item) {
+    const { id, createdAt, config, metrics, time, end, policyVersion, modelVersion } = item ?? {};
     return (
       typeof id === 'string' &&
       /^[a-z0-9-]+$/i.test(id) &&
       Number.isSafeInteger(createdAt) &&
       Math.abs(createdAt) <= 8640000000000000 &&
       typeof config?.policy === 'string' &&
-      Object.hasOwn(policyVersions, config.policy) &&
-      Object.keys(Sim.defaults).every((key) => key === 'policy' || Number.isFinite(config[key])) &&
+      Object.hasOwn(engine.policies, config.policy) &&
+      Number.isInteger(config.seed) &&
+      Number.isInteger(config.fleet) &&
+      Number.isInteger(config.duration) &&
       Number.isInteger(time) &&
       time >= 0 &&
       time <= end &&
       end === config.duration * 60 &&
-      [record.modelVersion, record.policyVersion].every(
-        (v) => typeof v === 'string' && /^[0-9.]+$/.test(v)
-      ) &&
-      ['confirmed', 'falseAlarms', 'open', 'stranded', 'energy'].every((k) =>
-        Number.isFinite(metrics?.[k])
-      ) &&
-      (metrics.mean === null || Number.isFinite(metrics.mean)) &&
-      (firstFailure === null ||
-        ['robot', 'alert', 'start', 'end'].every((k) => Number.isInteger(firstFailure?.[k])))
+      [modelVersion, policyVersion].every((v) => typeof v === 'string' && /^[0-9.]+$/.test(v)) &&
+      ['confirmed', 'falseAlarms', 'open', 'stranded', 'energy'].every((k) => Number.isFinite(metrics?.[k]))
     );
   }
 
-  function compatible(record) {
-    return (
-      valid(record) &&
-      record.modelVersion === modelVersion &&
-      record.policyVersion === policyVersions[record.config.policy] &&
-      Sim.validConfig(record.config)
-    );
+  function compatible(item) {
+    return validSummary(item) && item.format === 2 && engine.supports(item);
   }
 
-  function fallback() {
-    db?.close();
-    db = null;
-  }
-
-  function init() {
-    return (opening ??= new Promise((resolve, reject) => {
-      const request = indexedDB.open('warehouse-dispatch', 1);
-      request.onupgradeneeded = () => {
-        const store = request.result.createObjectStore('runs', { keyPath: 'id' });
-        store.createIndex('byDate', 'createdAt');
-      };
-      request.onerror = request.onblocked = reject;
-      request.onsuccess = () => {
-        if (db === null) return request.result.close(); // Open was previously blocked.
-        db = request.result;
-        db.onversionchange = fallback;
-        resolve();
-      };
-    }).catch(fallback));
-  }
-
-  // Wait for commit, since a successful request can still be rolled back.
-  async function transaction(mode, operate) {
-    await init();
-    if (!db) return;
-    await new Promise((resolve, reject) => {
-      const tx = db.transaction('runs', mode);
-      tx.oncomplete = () => resolve();
-      tx.onabort = reject;
-      operate(tx.objectStore('runs'));
-    }).catch(fallback);
-  }
-
-  async function list() {
-    const records = [];
-    await transaction('readonly', (store) => {
-      const request = store.index('byDate').openCursor(null, 'prev');
-      request.onsuccess = () => {
-        const cursor = request.result;
-        if (!cursor) return;
-        if (valid(cursor.value)) records.push(cursor.value);
-        if (records.length < maxRecent) cursor.continue();
-      };
-    });
-    if (db) recent = records;
-    return structuredClone(recent);
+  function summary(record) {
+    const { id, createdAt, format, modelVersion, policyVersion, config, time, end, metrics, firstFailure } =
+      record;
+    const compact = { ...metrics };
+    delete compact.verificationTimes;
+    return {
+      id,
+      createdAt,
+      format,
+      modelVersion,
+      policyVersion,
+      config,
+      time,
+      end,
+      metrics: compact,
+      firstFailure,
+      scenarioId: record.scenarioId
+    };
   }
 
   async function save(state) {
-    // Snapshot before the first await. The simulation may keep advancing.
-    const createdAt = Date.now();
-    const record = {
-      id:
-        globalThis.crypto?.randomUUID?.() ??
-        [createdAt, ++sequence, Math.random().toString(36).slice(2)].join('-'),
-      createdAt,
-      modelVersion,
-      policyVersion: policyVersions[state.config.policy],
-      config: { ...state.config },
-      time: state.time,
-      end: state.end,
-      metrics: Sim.metrics(state),
-      firstFailure: state.firstFailure && { ...state.firstFailure }
-    };
-    await transaction('readwrite', (store) => store.add(record));
-    recent = [record, ...recent.filter((item) => item.id !== record.id)].slice(0, maxRecent);
-    return structuredClone(record);
+    // Snapshot before the first await, since the simulation may still be advancing.
+    const id =
+      globalThis.crypto?.randomUUID?.() ?? [Date.now(), Math.random().toString(36).slice(2)].join('-');
+    const record = { ...engine.record(state), id, createdAt: Date.now() };
+    const item = summary(record);
+    await init();
+    if (db && writable) {
+      try {
+        await transaction(['runs', 'traces'], 'readwrite', (tx) => {
+          tx.objectStore('runs').add(item);
+          tx.objectStore('traces').add(record, id);
+        });
+        return item;
+      } catch {
+        // A failed write must not prevent reads of earlier durable snapshots.
+        writable = false;
+      }
+    }
+    memory.set(id, record);
+    return structuredClone(item);
+  }
+
+  async function list() {
+    await init();
+    const records = [...memory.values()].slice(-maxRecent).reverse().map(summary);
+    await read('runs', (store) => {
+      const cursor = store.index('byDate').openCursor(null, 'prev');
+      cursor.onsuccess = () => {
+        if (!cursor.result) return;
+        const item = cursor.result.value;
+        if (validSummary(item)) records.push(item);
+        if (records.length < maxRecent) cursor.result.continue();
+      };
+    });
+    records.sort((a, b) => b.createdAt - a.createdAt);
+    return structuredClone(records.slice(0, maxRecent));
+  }
+
+  async function load(id) {
+    if (typeof id !== 'string') return null;
+    await init();
+    let record = structuredClone(memory.get(id));
+    if (!record)
+      await read('traces', (store) => {
+        const request = store.get(id);
+        request.onsuccess = () => {
+          record = request.result;
+        };
+      });
+    if (!compatible(record) || record.id !== id || !engine.validateRecord(record)) return null;
+    return record;
   }
 
   return {
     init,
-    list,
     save,
+    list,
+    load,
     compatible,
     get persistent() {
-      return Boolean(db);
+      return Boolean(db && writable);
     }
   };
 })();
+
+if (typeof module !== 'undefined') module.exports = RunStore;
