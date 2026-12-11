@@ -3,27 +3,49 @@ const Sim = (() => {
   const seeds = [17, 42, 83];
   const policies = { nearest: 'Nearest', battery: 'Battery-aware', priority: 'Priority' };
   const defaults = {
-    seed: 42, policy: 'battery', fleet: 6, rate: 12, falseRate: 35,
-    drain: 1.5, reserve: 10, duration: 10
+    seed: 42,
+    policy: 'battery',
+    fleet: 6,
+    rate: 12,
+    falseRate: 35,
+    drain: 1.5,
+    reserve: 10,
+    duration: 10
   };
-  const scanTime = 6, scanDrain = 0.5, chargeRate = 5;
-  const width = 35, height = 17;
+  const scanTime = 6,
+    scanDrain = 0.5,
+    chargeRate = 5;
+  const lowCharge = 25,
+    topUp = 55;
+  const width = 35,
+    height = 17;
   const cell = (x, y) => y * width + x;
-  const x = n => n % width, y = n => Math.floor(n / width);
+  const x = (n) => n % width,
+    y = (n) => Math.floor(n / width);
   const docks = [cell(1, 8), cell(33, 8)];
-  const starts = [[2, 4], [8, 12], [14, 1], [20, 14], [26, 4], [32, 11], [14, 8], [26, 9]];
-  const racks = [], blocked = new Set();
+  const starts = [
+    [2, 4],
+    [32, 11],
+    [14, 1],
+    [20, 14],
+    [26, 4],
+    [8, 12],
+    [14, 8],
+    [26, 9]
+  ];
+  const racks = [],
+    blocked = new Set();
   for (const row of [2, 10]) {
     for (let col = 4; col <= 28; col += 6) {
       racks.push({ col, row });
-      for (let i = 0; i < 3; i++)
-        for (let j = 0; j < 5; j++) blocked.add(cell(col + i, row + j));
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 5; j++) blocked.add(cell(col + i, row + j));
     }
   }
-  const floor = Array.from({length: width * height}, (_, i) => i).filter(n => !blocked.has(n));
+  const floor = Array.from({ length: width * height }, (_, i) => i).filter((n) => !blocked.has(n));
   const neighbors = floor.reduce((map, n) => {
-    map[n] = [n + 1, n - 1, n + width, n - width].filter(m =>
-      m >= 0 && m < width * height && !blocked.has(m) && Math.abs(x(n) - x(m)) <= 1);
+    map[n] = [n + 1, n - 1, n + width, n - width].filter(
+      (m) => m >= 0 && m < width * height && !blocked.has(m) && Math.abs(x(n) - x(m)) <= 1
+    );
     return map;
   }, {});
 
@@ -31,7 +53,8 @@ const Sim = (() => {
   const cache = new Map();
   function distances(goal) {
     if (cache.has(goal)) return cache.get(goal);
-    const d = new Int16Array(width * height).fill(-1), queue = [goal];
+    const d = new Int16Array(width * height).fill(-1),
+      queue = [goal];
     d[goal] = 0;
     for (const n of queue) {
       for (const m of neighbors[n]) {
@@ -44,12 +67,13 @@ const Sim = (() => {
     return d;
   }
   const distance = (a, b) => distances(b)[a];
-  const dock = n => distance(n, docks[0]) <= distance(n, docks[1]) ? docks[0] : docks[1];
+  const dock = (n) => (distance(n, docks[0]) <= distance(n, docks[1]) ? docks[0] : docks[1]);
   function route(start, goal) {
-    const d = distances(goal), path = [];
+    const d = distances(goal),
+      path = [];
     let n = start;
     while (n !== goal) {
-      n = neighbors[n].find(m => d[m] === d[n] - 1);
+      n = neighbors[n].find((m) => d[m] === d[n] - 1);
       path.push(n);
     }
     return path;
@@ -63,79 +87,107 @@ const Sim = (() => {
       return seed / 4294967296;
     }
     const types = ['Spill', 'Blocked aisle', 'Fallen item', 'Equipment fault'];
-    const locations = floor.filter(n => !docks.includes(n) && x(n) > 0 && x(n) < width - 1);
-    const pick = a => a[Math.floor(random() * a.length)];
+    const locations = floor.filter((n) => !docks.includes(n) && x(n) > 0 && x(n) < width - 1);
+    const pick = (a) => a[Math.floor(random() * a.length)];
     const jobs = [];
     function alert(time) {
       const u = random();
       const real = u >= c.falseRate / 100;
       const confidence = Math.round(100 * (0.55 * u + 0.45 * random()));
-      jobs.push({id: jobs.length + 1, cell: pick(locations), type: pick(types),
-        time, real, confidence, severity: 1 + Math.floor(3 * random()), status: 'waiting'});
+      jobs.push({
+        id: jobs.length + 1,
+        cell: pick(locations),
+        type: pick(types),
+        time,
+        real,
+        confidence,
+        severity: 1 + Math.floor(3 * random()),
+        status: 'waiting'
+      });
     }
     if (c.rate === 0) return jobs;
     // A small initial queue gives each policy a decision at the first frame.
     for (let i = 0; i < 5; i++) alert(0);
     let time = 0;
     while (true) {
-      time -= Math.log(1 - random()) * 60 / c.rate;
+      time -= (Math.log(1 - random()) * 60) / c.rate;
       if (Math.ceil(time) >= c.duration * 60) break;
       alert(Math.ceil(time));
     }
     return jobs;
   }
 
-  // Only observable sensor fields reach the policy. The greedy pass matches
-  // at most one robot to each alert and at most one alert to each robot.
+  // The robot quotes a trip using the same distance field that it will follow.
+  // No alert outcome or future arrival is part of this interface.
+  function quote(r, a, c) {
+    const steps = distance(r.cell, a.cell);
+    const back = distance(a.cell, dock(a.cell));
+    const cost = (steps + back) * c.drain + scanTime * scanDrain;
+    const remaining = r.battery - cost;
+    return { steps, back, cost, remaining, feasible: remaining >= c.reserve };
+  }
+
+  // Central assignment. Eligible robot/alert pairs compete for both resources.
+  // Return proposals without mutating either input.
   function assign(robots, waiting, c, now) {
     const options = [];
     for (const r of robots) {
       for (const a of waiting) {
-        const steps = distance(r.cell, a.cell);
-        const cost = (steps + distance(a.cell, dock(a.cell))) * c.drain + scanTime * scanDrain;
-        if (c.policy !== 'nearest' && r.battery < cost + c.reserve) continue;
-        const priority = a.severity * (0.25 + 0.75 * a.confidence / 100) + (now - a.time) / 30;
-        const score = c.policy === 'priority' ? priority / (1 + steps / 8) : -steps;
-        options.push({r, a, score});
+        const trip = quote(r, a, c);
+        if (c.policy !== 'nearest' && !trip.feasible) continue;
+        const priority = a.severity * (0.25 + (0.75 * a.confidence) / 100) + (now - a.time) / 30;
+        const score = c.policy === 'priority' ? priority / (1 + trip.steps / 8) : -trip.steps;
+        options.push({ robot: r.id, alert: a.id, trip, score });
       }
     }
-    options.sort((p, q) => q.score - p.score || p.a.id - q.a.id || p.r.id - q.r.id);
-    const taken = new Set(), pairs = [];
-    for (const {r, a} of options) {
-      if (r.task !== null || taken.has(a.id)) continue;
-      taken.add(a.id);
-      r.task = a.id;
-      pairs.push({r, a});
+    options.sort((p, q) => q.score - p.score || p.alert - q.alert || p.robot - q.robot);
+    const used = new Set(),
+      taken = new Set(),
+      pairs = [];
+    for (const p of options) {
+      if (used.has(p.robot) || taken.has(p.alert)) continue;
+      used.add(p.robot);
+      taken.add(p.alert);
+      pairs.push(p);
     }
     return pairs;
   }
 
   function log(s, r, text, kind = 'move') {
-    s.log.unshift({time: s.time, id: r.id, text, kind});
+    s.log.unshift({ time: s.time, id: r.id, text, kind });
   }
 
   function dispatch(s) {
-    const {config: c, time} = s;
+    const { config: c, time } = s;
     while (s.jobs[s.alerts.length]?.time === time) s.alerts.push(s.jobs[s.alerts.length]);
-    const idle = s.robots.filter(r => r.mode === 'idle');
-    const waiting = s.alerts.filter(a => a.status === 'waiting')
-      .map(({id, cell, severity, confidence, time}) => ({id, cell, severity, confidence, time}));
-    const available = idle.filter(r => r.battery > 25);
+    const idle = s.robots.filter((r) => r.mode === 'idle');
+    const waiting = s.alerts
+      .filter((a) => a.status === 'waiting')
+      .map(({ id, cell, severity, confidence, time }) => ({ id, cell, severity, confidence, time }));
+    const available = idle
+      .filter((r) => r.battery > lowCharge)
+      .map(({ id, cell, battery }) => ({ id, cell, battery }));
     const pairs = assign(available, waiting, c, time);
-    for (const {r, a} of pairs) {
-      const job = s.alerts[a.id - 1];
+    for (const pair of pairs) {
+      const r = s.robots[pair.robot - 1];
+      const job = s.alerts[pair.alert - 1];
       job.status = 'assigned';
-      r.path = route(r.cell, a.cell);
+      r.task = job.id;
+      r.trip = { ...pair.trip, assignedAt: time, alert: job.id };
+      r.path = route(r.cell, job.cell);
       r.mode = r.path.length ? 'travel' : 'inspect';
       r.left = scanTime;
       log(s, r, 'Sent to ' + job.type.toLowerCase() + ' #' + job.id);
     }
+    const pending = waiting.length > pairs.length;
     for (const r of idle) {
       if (r.task !== null || r.battery === 100) continue;
-      if (r.battery > 25 && waiting.length === pairs.length && r.battery >= 55) continue;
+      // With unmatched jobs, an idle robot has no feasible bid. Top up.
+      if (!pending && r.battery >= topUp) continue;
       r.path = route(r.cell, dock(r.cell));
       r.mode = r.path.length ? 'return' : 'charge';
-      log(s, r, 'Returning to charge', 'power');
+      const reason = pending && r.battery > lowCharge ? 'No feasible trip' : 'Low charge';
+      log(s, r, reason + ' · docking', 'power');
     }
   }
 
@@ -152,6 +204,10 @@ const Sim = (() => {
     const cost = r.mode === 'inspect' ? scanDrain : s.config.drain;
     const job = r.task === null ? null : s.alerts[r.task - 1];
     if (cost > r.battery) {
+      // Record the decision that failed, even when it fails on the return leg.
+      if (!s.firstFailure) {
+        s.firstFailure = { robot: r.id, alert: r.trip.alert, start: r.trip.assignedAt, end: s.time };
+      }
       if (job) job.status = 'waiting';
       r.task = null;
       r.path = [];
@@ -177,12 +233,42 @@ const Sim = (() => {
   }
 
   function create(overrides = {}) {
-    const config = {...defaults, ...overrides};
+    const config = { ...defaults, ...overrides };
+    if (
+      ![config.rate, config.drain, config.reserve, config.falseRate].every(Number.isFinite) ||
+      !Number.isInteger(config.fleet) ||
+      config.fleet < 1 ||
+      config.fleet > starts.length ||
+      !Object.hasOwn(policies, config.policy) ||
+      !Number.isInteger(config.seed) ||
+      !Number.isInteger(config.duration) ||
+      config.duration < 1 ||
+      config.duration > 30 ||
+      !(config.rate >= 0 && config.rate <= 30) ||
+      !(config.drain > 0 && config.drain <= 4) ||
+      !(config.reserve >= 0 && config.reserve <= 30) ||
+      !(config.falseRate >= 0 && config.falseRate <= 100)
+    )
+      throw new RangeError('Invalid simulation parameters');
     const robots = starts.slice(0, config.fleet).map(([col, row], i) => ({
-      id: i + 1, cell: cell(col, row), mode: 'idle', path: [], battery: 100, task: null
+      id: i + 1,
+      cell: cell(col, row),
+      mode: 'idle',
+      path: [],
+      battery: 100,
+      task: null
     }));
-    const s = {config, robots, time: 0, end: config.duration * 60, jobs: workload(config),
-      alerts: [], log: [], energy: 0};
+    const s = {
+      config,
+      robots,
+      time: 0,
+      end: config.duration * 60,
+      jobs: workload(config),
+      alerts: [],
+      log: [],
+      energy: 0,
+      firstFailure: null
+    };
     dispatch(s);
     return s;
   }
@@ -191,24 +277,76 @@ const Sim = (() => {
     if (s.time >= s.end) return false;
     s.time++;
     for (const r of s.robots) advance(s, r);
+    // The last tick completes in-flight work. No new jobs start at the cutoff.
     if (s.time < s.end) dispatch(s);
     return true;
   }
 
   function metrics(s) {
-    const confirmed = s.alerts.filter(a => a.status === 'confirmed');
-    const falseAlarms = s.alerts.filter(a => a.status === 'false').length;
+    const confirmed = s.alerts.filter((a) => a.status === 'confirmed');
+    const falseAlarms = s.alerts.filter((a) => a.status === 'false').length;
     return {
-      confirmed: confirmed.length, falseAlarms,
+      confirmed: confirmed.length,
+      falseAlarms,
       open: s.alerts.length - confirmed.length - falseAlarms,
-      stranded: s.robots.filter(r => r.mode === 'stranded').length,
+      stranded: s.robots.filter((r) => r.mode === 'stranded').length,
       energy: s.energy,
-      mean: confirmed.length ? confirmed.reduce((sum, a) => sum + a.finished - a.time, 0) / confirmed.length : null
+      mean: confirmed.length
+        ? confirmed.reduce((sum, a) => sum + a.finished - a.time, 0) / confirmed.length
+        : null
     };
   }
 
-  return { create, step, metrics, seeds, policies, defaults, width, height, racks, blocked,
-    x, y, distance, docks, dock, scanTime, scanDrain, chargeRate };
+  // Aggregate completed runs. Weight latency by the number of confirmed reports.
+  function evaluate(config, runSeeds = seeds) {
+    const totals = {
+      real: 0,
+      confirmed: 0,
+      falseAlarms: 0,
+      open: 0,
+      stranded: 0,
+      energy: 0,
+      firstFailure: null
+    };
+    let seconds = 0;
+    for (const seed of runSeeds) {
+      const s = create({ ...config, seed });
+      while (step(s)) {}
+      const m = metrics(s);
+      totals.real += s.alerts.filter((a) => a.real).length;
+      for (const key of ['confirmed', 'falseAlarms', 'open', 'stranded', 'energy']) {
+        totals[key] += m[key];
+      }
+      seconds += (m.mean ?? 0) * m.confirmed;
+      if (s.firstFailure && !totals.firstFailure) totals.firstFailure = { seed, ...s.firstFailure };
+    }
+    totals.mean = totals.confirmed ? seconds / totals.confirmed : null;
+    return totals;
+  }
+
+  return {
+    create,
+    step,
+    metrics,
+    quote,
+    assign,
+    evaluate,
+    seeds,
+    policies,
+    defaults,
+    width,
+    height,
+    racks,
+    blocked,
+    x,
+    y,
+    distance,
+    docks,
+    dock,
+    scanTime,
+    scanDrain,
+    chargeRate
+  };
 })();
 
 if (typeof module !== 'undefined') module.exports = Sim;
