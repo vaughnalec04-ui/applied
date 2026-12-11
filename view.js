@@ -80,7 +80,7 @@ const View = (() => {
           : 'Bid ' + trip.bid.toFixed(2) + ' · ' + trip.competingBids + ' competing · round ' + trip.round
       }<br>
       ${trip.steps} out + ${trip.back} back · ${trip.cost} pts incl. scan<br>
-      <span class="${trip.feasible ? '' : 'warning'}">${budget}</span> · ${state.config.policy === 'nearest' ? 'no return check' : state.config.reserve + '% reserve'}`;
+      <span class="${trip.feasible ? '' : 'warning'}">${budget}</span> · ${state.config.reserve}% configured reserve`;
     }
     if (r.mode === 'charge') return Math.ceil((100 - r.battery) / Sim.chargeRate) + 's to full charge.';
     if (r.mode === 'return') {
@@ -97,7 +97,7 @@ const View = (() => {
       return 'Insufficient energy for the next action. Unfinished work goes back in the queue.';
     if (state.time === state.end) return 'Run ended before another assignment.';
     return state.alerts.some((a) => a.status === 'waiting')
-      ? 'No waiting trip fits this robot’s charge budget.'
+      ? 'Waiting reports remain. No assignment this second.'
       : 'Available for the next alert.';
   }
 

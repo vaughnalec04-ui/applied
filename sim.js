@@ -271,12 +271,17 @@ const Sim = (() => {
         item.format === format &&
         item.modelVersion === modelVersion &&
         validConfig(item.config) &&
-        item.policyVersion === policyVersions[item.config.policy] &&
+        // Bids and awards are recorded. The current policy never participates in playback.
+        typeof item.policyVersion === 'string' &&
+        item.policyVersion.length > 0 &&
         Number.isInteger(item.time) &&
         item.time >= 0 &&
         item.time <= item.end &&
         item.end === 60 * item.config.duration
     );
+  }
+  function policyChanged(item) {
+    return Boolean(item?.policyVersion && item.policyVersion !== policyVersions[item.config.policy]);
   }
   function validateRecord(item) {
     if (!supports(item)) return false;
@@ -317,25 +322,38 @@ const Sim = (() => {
     return state;
   }
 
-  function compare(config = {}, runSeeds = seeds, order = Object.keys(policies)) {
-    const inputs = runSeeds.map((seed) => scenario({ ...config, seed }));
-    const results = {};
-    for (const policy of order) {
-      const runs = inputs.map((input) => {
+  // One scenario stays in memory at a time. Yield between blocks of physics ticks
+  // so a file-based browser without workers can give input and paint a turn.
+  function* comparisonSteps(config = {}, runSeeds = seeds, order = rules.standardPolicies) {
+    const results = Object.fromEntries(order.map((id) => [id, { runs: [] }]));
+    let completed = 0;
+    for (const seed of runSeeds) {
+      const input = scenario({ ...config, seed });
+      for (const policy of order) {
         const state = fromScenario(input, policy);
-        seek(state, state.end);
-        const seed = input.config.seed;
-        return {
+        while (step(state)) {
+          if (state.time % 32 === 0) yield completed;
+        }
+        results[policy].runs.push({
           seed,
           scenarioId: input.id,
           metrics: metrics(state),
           firstFailure: state.firstFailure && { seed, ...state.firstFailure }
-        };
-      });
-      results[policy] = { runs, total: stats.pool(runs.map((r) => r.metrics)) };
+        });
+      }
+      yield ++completed;
     }
+    for (const result of Object.values(results))
+      result.total = stats.pool(result.runs.map((r) => r.metrics));
     return results;
   }
+  function compare(config, runSeeds, order) {
+    const steps = comparisonSteps(config, runSeeds, order);
+    let stepResult = steps.next();
+    while (!stepResult.done) stepResult = steps.next();
+    return stepResult.value;
+  }
+
   function evaluate(config = {}, runSeeds = seeds) {
     const policy = config.policy ?? defaults.policy;
     const { runs, total } = compare(config, runSeeds, [policy])[policy];
@@ -351,9 +369,13 @@ const Sim = (() => {
     assign,
     quote,
     compare,
+    comparisonSteps,
+    standardPolicies: rules.standardPolicies,
+    auctionPolicies: rules.auctionPolicies,
     evaluate,
     record,
     supports,
+    policyChanged,
     validateRecord,
     replay,
     seeds,

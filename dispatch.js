@@ -1,15 +1,33 @@
 // Policies depend only on public observations and a route/energy quote.
-// Register the name, revision and allocator together. Bump the revision if decisions change.
+// Each scoring rule is independent of the mechanism that assigns the jobs.
 const Dispatch = (() => {
   const definitions = {
-    nearest: { name: 'Nearest', version: '1.1', allocate: (input) => central(input, shortest) },
-    battery: { name: 'Battery-aware', version: '1.0', allocate: (input) => central(input, shortestSafe) },
-    priority: { name: 'Priority', version: '1.0', allocate: (input) => central(input, mostUrgent) },
-    auction: { name: 'Robot auction', version: '1.0', allocate: auction }
+    nearest: { name: 'Nearest', version: '1.1', allocate: central, score: shortest },
+    battery: { name: 'Battery-aware', version: '1.0', allocate: central, score: shortestSafe },
+    priority: { name: 'Priority', version: '1.0', allocate: central, score: mostUrgent },
+    auction: { name: 'Robot auction', version: '1.0', allocate: auction, score: withMargin },
+    priorityAuction: {
+      name: 'Priority bids',
+      version: '1.0',
+      allocate: auction,
+      score: mostUrgent,
+      control: true
+    },
+    marginCentral: {
+      name: 'Margin greedy',
+      version: '1.0',
+      allocate: central,
+      score: withMargin,
+      control: true
+    }
   };
   const entries = Object.entries(definitions);
   const policies = Object.freeze(Object.fromEntries(entries.map(([id, rule]) => [id, rule.name])));
   const policyVersions = Object.freeze(Object.fromEntries(entries.map(([id, rule]) => [id, rule.version])));
+  const standardPolicies = Object.freeze(Object.keys(policies).filter((id) => !definitions[id].control));
+  const auctionPolicies = Object.freeze(
+    Object.keys(policies).filter((id) => definitions[id].allocate === auction)
+  );
 
   function shortest(trip) {
     // The naive baseline ignores return energy but still needs an outbound path.
@@ -31,14 +49,22 @@ const Dispatch = (() => {
     return trip.feasible ? priority(alert, now) / (1 + trip.steps / 8) : null;
   }
 
+  // One spare point beyond the return reserve adds 1% of the base score.
+  // Keep multiplication before division to preserve the original auction's exact bids.
+  function withMargin(trip, alert, now, reserve) {
+    if (!trip.feasible) return null;
+    const margin = trip.remaining - reserve;
+    return (priority(alert, now) * (1 + margin / 100)) / (1 + trip.steps / 8);
+  }
+
   // Centralized policies rank every eligible pair. Record only the actual allocations,
   // in greedy order, so an engineer can see which robot was committed first.
-  function central({ robots, waiting, now, quote, trace }, rank) {
+  function central({ robots, waiting, quote, rank, trace }) {
     const candidates = [];
     for (const robot of robots) {
       for (const alert of waiting) {
         const trip = quote(robot, alert);
-        const score = rank(trip, alert, now);
+        const score = rank(trip, alert);
         if (score !== null) candidates.push({ robot: robot.id, alert: alert.id, trip, score });
       }
     }
@@ -60,15 +86,13 @@ const Dispatch = (() => {
     return pairs;
   }
 
-  // A robot sees its own state and the public queue. Each point of spare charge
-  // beyond the return reserve raises its bid by 1% of the distance-adjusted priority.
-  function propose(robot, alerts, reserve, now, quote) {
+  // A robot sees only its own state and the public queue.
+  function propose(robot, alerts, quote, rank) {
     let best = null;
     for (const alert of alerts) {
       const trip = quote(robot, alert);
-      if (!trip.feasible) continue;
-      const margin = trip.remaining - reserve;
-      const bid = (priority(alert, now) * (1 + margin / 100)) / (1 + trip.steps / 8);
+      const bid = rank(trip, alert);
+      if (bid === null) continue;
       if (!best || bid > best.trip.bid || (bid === best.trip.bid && alert.id < best.alert)) {
         best = { robot: robot.id, alert: alert.id, trip: { ...trip, bid } };
       }
@@ -78,13 +102,13 @@ const Dispatch = (() => {
 
   // The coordinator compares submitted bids for the same alert. Winners commit
   // immediately, so a later round cannot undo an award to improve the fleet total.
-  function auction({ robots, waiting, reserve, now, quote, trace }) {
+  function auction({ robots, waiting, quote, rank, trace }) {
     const pairs = [];
     for (let round = 1; robots.length && waiting.length; round++) {
       const bids = new Map();
       const record = trace && { round, offers: [], winners: [] };
       for (const robot of robots) {
-        const offer = propose(robot, waiting, reserve, now, quote);
+        const offer = propose(robot, waiting, quote, rank);
         if (!offer) continue;
         if (!bids.has(offer.alert)) bids.set(offer.alert, []);
         bids.get(offer.alert).push(offer);
@@ -132,10 +156,12 @@ const Dispatch = (() => {
       alerts.push({ id, cell, time, type, severity, confidence });
     }
     if (!alerts.length) return [];
-    return definitions[policy].allocate({ robots: units, waiting: alerts, reserve, now, quote, trace });
+    const { allocate, score } = definitions[policy];
+    const rank = (trip, alert) => score(trip, alert, now, reserve);
+    return allocate({ robots: units, waiting: alerts, quote, rank, trace });
   }
 
-  return { policies, policyVersions, assign };
+  return { policies, policyVersions, standardPolicies, auctionPolicies, assign };
 })();
 
 if (typeof module !== 'undefined') module.exports = Dispatch;

@@ -8,7 +8,7 @@ Show the live floor. A robot can see an alert’s location, type, creation time,
 
 ## 0:30–1:40 · A return trip that fails
 
-Open **Compare policies**, choose **Seed 42** and click **View assignment at 01:23**. R06 has 28 points. Nearest sends it to blocked-aisle report 21.
+Open **Compare policies → Seed 42 → Compare alert**. Select report **21** and expand **Inspect recorded decisions**. Pick **Battery-aware · 01:23** to inspect the reserve check. Close the alert dialog, then click **View assignment at 01:23**. R06 has 28 points. Nearest sends it to blocked-aisle report 21.
 
 - The outbound leg costs 15 × 1.5 points. Inspection costs 3. The nearest dock is another 18 cells away. The whole trip costs 52.5 before reserve.
 - Switch to **Battery-aware** at 01:23. Same cell, same battery. R06 travels nine cells to the dock, arriving at 01:32 with 14.5 points. R05 takes report 21 at 01:29 and confirms it at 01:53.
@@ -24,7 +24,7 @@ Restart at 00:00 and choose **Robot auction**. Keep seed 42 and all default para
 - Choose report 1. In round two, R05 wins with 0.39340 against R02’s 0.33510. The broker compares submitted bids for each job. It cannot move R04 to improve the fleet total.
 - Close the dialog and play past 00:20. Report 3 was confirmed at 00:11. Report 1 was dismissed at 00:20. Neither outcome was available at bid time.
 
-The auction verifies 81 of 85 at ten minutes, with no failures. Autonomous choice can be deterministic. Here the scoring rule and allocation mechanism both differ from the centralized strategies.
+The auction verifies 81 of 85 at ten minutes, with no failures. Autonomous choice can be deterministic. Compare **Robot auction** with **Margin greedy** to hold the score fixed while changing who allocates work.
 
 ## 2:40–3:50 · Competing objectives under load
 
@@ -48,9 +48,16 @@ Ask which outcome the operation values. The severity gain comes with a larger ba
 
 Close Compare. Restore **Parameters → Reset defaults → Apply & restart**, select seed 42 and open **Compare policies → All seeds**. Battery-aware and Priority each verify 231 of 236. Battery-aware saves 387.5 energy points and Priority verifies one extra severity-three incident.
 
-Close the dialog. Focus the timeline and press End to finish. Switch to Battery-aware at the same timestamp to save a second completed run. Refresh, open **Run history**, select the two completed runs and compare. Close the comparison and open a saved run. Scrub or press Replay, inspect its decisions, then **Return to live run**.
+Close the dialog. Focus the timeline and press End to finish. Switch to Battery-aware at the same timestamp to save a second completed run. Refresh, open **Run history**, select the two completed runs and compare. **Compare alert** now reads those two recordings. Close the comparison and open a saved run. Scrub or press Replay, inspect its decisions, then **Return to live run**.
 
 The recording contains the original bids and outcomes. Replaying it never calls today's dispatch implementation. A shared deployment could index summaries in PostgreSQL and store the larger immutable traces in object storage.
+
+## Optional experiment · Isolate the allocation mechanism
+
+1. In **Compare policies → Batch experiment**, choose consecutive seeds from 101, count 100. Enter three robots, 23 alerts/min and five minutes. Leave false alarms at 35%, travel cost at 1.5 and reserve at 10%. Select all six strategies and Battery-aware as the baseline.
+2. Run the batch. In **Paired differences**, leave the metric at **Severity 3 verified**. Priority wins 33 times, ties 20 and loses 47. Switch the baseline to Priority. Priority bids ties it on 99 seeds for this metric.
+3. In **Explore seeds**, filter for 139. Click its **Priority bids** value. At 00:00 open **Alerts** and select report 4. R02 wins while R03 is bidding on report 3. Switch to Priority and inspect report 4 again. R03 wins it with a stronger score.
+4. Reopen **Saved experiments** inside the batch dialog. Choose the previous run, then **Edit setup → Dispersed seeds**. Keep key 101 and count 100. Compare the new coverage gap with the consecutive-seed result.
 
 ## Questions for a technical review
 

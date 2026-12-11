@@ -298,3 +298,91 @@ button.textLink{font:inherit;padding:0;display:inline;border:0;background:none;h
 #results thead th:first-child{z-index:2}
 .cost{font-size:11px;color:var(--muted);margin-top:3px}
 @media(max-width:680px){.focus #expand{display:flex}.focus #about{display:none}}
+
+/* Advanced controls stay inside Compare. */
+.compareTools,.reportMeta,.reviewHead,.batchFilters,#batchTabs,#policyChoices label{
+  display:flex;align-items:center;gap:12px;flex-wrap:wrap
+}
+.compareTools,.reportMeta,.reviewHead{justify-content:space-between}
+.compareTools .actions,.reportMeta .actions{gap:8px}
+#comparison{width:min(94vw,900px)}
+#experiment{width:min(94vw,962px)}
+#investigate{width:min(94vw,920px)}
+#experiment small,.muted,#experiment label,#experiment h3+small{color:var(--muted);font-size:13px;line-height:1.5}
+#experiment .sectionHead{border-bottom:1px solid var(--line)}
+#experiment .sectionHead .select{max-width:min(42vw,370px)}
+#experiment h3{font-size:16px;margin-bottom:11px}
+#experiment select,#experiment input,#experiment textarea{width:100%;min-width:0}
+#experiment select{font-size:13px;text-overflow:ellipsis}
+#experiment input[type=number],#seedList,#experiment #seedFilter{
+  font:14px var(--mono);height:36px;border:1px solid #cbd5c4;border-radius:5px;
+  display:block;cursor:text;padding:5px 9px;color:var(--ink);margin-top:5px
+}
+#seedList{height:64px;resize:vertical}
+.experimentGrid{display:grid;grid-template-columns:1fr 1fr;gap:40px;padding:22px 25px 26px}
+.numGrid{display:grid;grid-template-columns:1fr 1fr;gap:12px 15px}
+#rangeInputs,#listInput{margin:12px 0 11px}
+#listInput{display:block}
+.numGrid span{font-size:11px;color:var(--subtle)}
+#policyChoices label{gap:10px;color:var(--ink);padding:10px 8px;cursor:pointer;font-weight:500;border-bottom:1px solid #e8eee2}
+#policyChoices label:hover{background:#f5f8f1}
+#policyChoices label:has(:checked){background:#f1f5ec}
+#policyChoices input{width:15px;height:15px;margin:0}
+#policyChoices span{margin-left:auto;font-size:12px;color:var(--muted);font-weight:400}
+#policyChoices+p{margin:14px 0}
+#batchSetup .select select{margin-top:3px}
+#batchError{margin:0 20px 16px;color:var(--red)}
+#batchProgress{padding:40px 30px}
+#progress{width:100%;accent-color:var(--lime);margin:4px 0 16px}
+#batchReport{padding:16px 20px}
+#batchContext{font-weight:600;font-size:14px}
+#batchContext small{display:block;margin-top:4px;font-weight:400}
+#batchTabs{gap:20px;border-bottom:1px solid var(--line);margin:12px 0}
+#batchTabs button{padding:0 2px;border:0;border-radius:0;color:var(--muted);background:none;border-bottom:2px solid transparent}
+#batchTabs button[aria-pressed=true]{color:var(--lime);border-bottom-color:var(--lime);font-weight:600}
+.batchFilters label{display:flex;align-items:center;gap:8px}
+.batchFilters:has(label:not([hidden])){margin-bottom:12px}
+#experiment #seedFilter{width:132px;margin:0}
+#experiment #batchContext .warning{color:var(--red);max-width:760px}
+#batchTable{max-height:48dvh}
+#batchTable thead th,#traceTable thead th{background:#eef3e8;color:var(--ink);font-weight:600;position:sticky;top:0;z-index:1}
+#traceTable td,#traceTable th{padding:8px 10px}
+#batchTable small{font-size:11px}
+#batchTable tr:hover,#traceTable tr:hover{background:#f6f8f3}
+#batchTable button{display:inline-block;height:23px;font:13px var(--mono);color:var(--lime);border:none;background:none;padding:0;text-decoration:underline;text-underline-offset:3px;text-decoration-color:#bbc9b1}
+#batchTable button:hover{text-decoration-color:var(--lime)}
+#method,#traceReasons{margin-top:12px}
+#investigate .copy{padding-top:0}
+#investigate .copy p{font-size:13px;margin:12px 0 0}
+#traceTable{margin-top:15px}
+#traceReasons .warning{color:var(--red)}
+#crossAlert{margin-top:12px}
+@media(max-width:760px){
+  .experimentGrid{grid-template-columns:1fr;gap:20px;padding:15px}
+  #batchTabs{gap:5px 14px}
+  #investigate .copy,#batchReport{padding:10px}
+  #batchTable th:first-child{position:sticky;left:0;background:#f5f8f1;white-space:normal;min-width:95px}
+  #batchTable thead th:first-child{z-index:2}
+  #seeds:has(button:nth-child(4)){max-width:112px;overflow:auto}
+  #experiment .sectionHead{height:auto;min-height:62px;flex-wrap:wrap;padding-block:9px}
+}
+/* Show a single dialog surface even when drill-downs are stacked. */
+body:has(#experiment[open],#investigate[open]) :is(#comparison,#inspection)[open],
+body:has(#comparison[open]) #archive[open]{opacity:0}
+body:has(#experiment[open],#investigate[open]) :is(#comparison,#inspection)[open]::backdrop,
+body:has(#comparison[open]) #archive[open]::backdrop{background:transparent}
+#experiment:has(#batchReport:not([hidden])){width:min(95vw,1080px)}
+#batchTable small.spread{display:block;font:12px var(--mono);color:var(--muted);margin-top:2px}
+#batchTable small:not(.spread){display:block}
+#batchTable td,#batchTable th{padding:7px}
+#batchTable .cdf{display:block;padding:3px 6px;background:linear-gradient(to right,#e5eddd var(--share),transparent var(--share))}
+#batchTable tbody tr th{position:sticky;left:0;background:white}
+#batchTable thead th:first-child{left:0;z-index:2}
+#firstLabel{font-size:13px}
+#seedHelp{margin-bottom:14px}
+#traceDetail{margin-top:14px;border-block:1px solid var(--line);padding:10px 0}
+#traceDetail summary{cursor:pointer;color:var(--lime);font-size:13px;font-weight:600}
+#traceDetail label{margin:12px 0}
+#traceDecision{padding:5px 0}
+#traceDecision td,#traceDecision th{padding:6px}
+#traceDecision .winner{background:#eaf2e2}

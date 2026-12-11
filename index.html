@@ -16,7 +16,11 @@
     <script defer src="history.js"></script>
     <script defer src="floor.js"></script>
     <script defer src="view.js"></script>
+    <script defer src="statistics.js"></script>
+    <script defer src="experiments.js"></script>
+    <script defer src="investigation.js"></script>
     <script defer src="reports.js"></script>
+    <script defer src="experiment-view.js"></script>
     <script defer src="app.js"></script>
   </head>
   <body>
@@ -192,6 +196,7 @@
         </div>
         <div id="bids"></div>
         <div id="outcome"></div>
+        <button id="crossAlert">Compare this alert across policies</button>
       </div>
     </dialog>
     <dialog id="parameters">
@@ -242,7 +247,11 @@
         <p>
           <strong>Robot auction</strong> lets each robot bid on its preferred feasible job. A coordinator
           awards each job to the highest bidder. Robots that lose bid again on the remaining jobs. Equal
-          bids go to the lower robot ID.
+          bids go to the lower robot ID. The auction rewards charge left beyond the reserve.
+        </p>
+        <p>
+          To isolate coordination, <strong>Priority bids</strong> uses Priority scoring in the auction.
+          <strong>Margin greedy</strong> uses the auction score with centralized matching.
         </p>
         <p>
           Idle robots at 25% or below return to charge. With no work left they top up below 55%. Select a
@@ -263,11 +272,137 @@
         <button class="plain icon" data-close aria-label="Close"><i data-icon="close"></i></button>
       </div>
       <div class="copy">
-        <div id="scope"></div>
+        <div class="compareTools">
+          <div id="scope"></div>
+          <div class="actions">
+            <button id="compareAlert">Compare alert</button>
+            <button id="batchOpen" class="primary">Batch experiment</button>
+          </div>
+        </div>
         <p id="reportContext"></p>
         <div id="failure" hidden></div>
         <div id="results"></div>
         <p id="definitions"></p>
+      </div>
+    </dialog>
+    <dialog id="experiment">
+      <div class="sectionHead">
+        <h2>Batch experiment</h2>
+        <div class="actions">
+          <label class="select"><select id="pastBatches" aria-label="Saved experiments"></select></label>
+          <button class="plain icon" data-close aria-label="Close"><i data-icon="close"></i></button>
+        </div>
+      </div>
+      <form id="batchSetup">
+        <div class="experimentGrid">
+          <div>
+            <h3>Scenarios</h3>
+            <label class="select"
+              ><select id="seedMode" aria-label="Seed selection">
+                <option value="range">Consecutive seeds</option>
+                <option value="dispersed">Dispersed seeds</option>
+                <option value="list">Explicit seed list</option>
+              </select></label
+            >
+            <div class="numGrid" id="rangeInputs">
+              <label
+                ><span id="firstLabel">Starting seed</span
+                ><input type="number" id="firstSeed" value="101" min="0" max="4294967295" required
+              /></label>
+              <label>Count<input type="number" id="seedCount" value="100" min="1" required /></label>
+            </div>
+            <label id="listInput" hidden
+              >Seeds<textarea id="seedList" rows="2" placeholder="17, 42, 83"></textarea>
+            </label>
+            <p id="seedHelp" class="muted"></p>
+            <h3>Warehouse &amp; fleet</h3>
+            <div class="numGrid" id="batchFields"></div>
+          </div>
+          <div>
+            <h3>Dispatch strategies</h3>
+            <div id="policyChoices"></div>
+            <p class="muted">
+              Match scores to test coordination. Priority and Priority bids share one score. Margin greedy
+              and Robot auction both reward spare charge.
+            </p>
+            <label
+              >Baseline<span class="select"><select id="baseline"></select></span
+            ></label>
+          </div>
+        </div>
+        <div class="dialogFoot">
+          <span class="muted" id="planSize"></span>
+          <button type="submit" id="runBatch" class="primary">Run experiment</button>
+        </div>
+      </form>
+      <div id="batchProgress" hidden>
+        <h3 id="progressLabel" role="status"></h3>
+        <progress id="progress"></progress>
+        <button id="cancelBatch">Cancel</button>
+      </div>
+      <div id="batchReport" hidden>
+        <div class="reportMeta">
+          <div id="batchContext"></div>
+          <div class="actions">
+            <button id="saveJson" title="Download configuration and results">Export JSON</button>
+            <button id="editBatch">Edit setup</button>
+          </div>
+        </div>
+        <div id="batchTabs" role="group" aria-label="Results view">
+          <button value="pool">Pooled</button><button value="means">Scenario means</button>
+          <button value="latency">Verification time</button><button value="pairs">Paired differences</button
+          ><button value="inspect">Explore seeds</button>
+        </div>
+        <div class="batchFilters">
+          <label id="pairLabel"
+            >Baseline<span class="select"><select id="pairBase"></select></span
+          ></label>
+          <label id="metricLabel"
+            >Metric<span class="select"><select id="pairMetric"></select></span
+          ></label>
+          <label id="orderLabel"
+            >Order<span class="select"
+              ><select id="seedOrder">
+                <option value="delta">Largest difference</option>
+                <option value="input">Input order</option>
+              </select></span
+            ></label
+          >
+          <label id="filterLabel"
+            >Seed<input id="seedFilter" type="search" inputmode="numeric" placeholder="Find seed"
+          /></label>
+        </div>
+        <div id="batchTable" class="scroll"></div>
+        <p class="muted" id="method"></p>
+      </div>
+      <p id="batchError" role="alert" hidden></p>
+    </dialog>
+    <dialog id="investigate">
+      <div class="sectionHead">
+        <h2>Compare alert</h2>
+        <button class="plain icon" data-close aria-label="Close"><i data-icon="close"></i></button>
+      </div>
+      <div class="copy">
+        <div class="reviewHead">
+          <label class="select"
+            ><select id="alertAcross" aria-label="Report to investigate"></select
+          ></label>
+          <span class="muted" id="traceSource"></span>
+        </div>
+        <p id="observed"></p>
+        <div id="traceTable" class="scroll"></div>
+        <div id="traceReasons"></div>
+        <details id="traceDetail">
+          <summary>Inspect recorded decisions</summary>
+          <label class="select"
+            ><select id="traceChoice" aria-label="Policy and decision time"></select
+          ></label>
+          <div id="traceDecision"></div>
+        </details>
+        <p class="muted">
+          Spent counts actual outbound travel and inspection. Dock charge is the projected balance after a
+          full return, using the assignment-time estimate. Outcomes come from completed inspections.
+        </p>
       </div>
     </dialog>
   </body>

@@ -1,4 +1,4 @@
-/* global Sim, RunStore, Floor, View, Reports */
+/* global Sim, RunStore, Floor, View, Reports, ExperimentView */
 const $ = (id) => document.getElementById(id);
 const { clock, two, icon, modes, setRange } = View;
 let state;
@@ -60,6 +60,8 @@ function configure(run) {
   activity = false;
   $('replayBar').hidden = !recording;
   $('save').hidden = Boolean(recording);
+  const shown = Sim.seeds.includes(config.seed) ? Sim.seeds : [config.seed, ...Sim.seeds];
+  $('seeds').innerHTML = shown.map((n) => `<button value="${n}">${n}</button>`).join('');
   for (const button of [$('settings'), $('compare'), $('policy'), ...$('seeds').children])
     button.disabled = Boolean(recording);
   $('notice').textContent = '';
@@ -68,7 +70,11 @@ function configure(run) {
     config.rate + ' alerts/min',
     config.drain + ' pts/cell',
     config.falseRate + '% false alarms',
-    config.policy === 'nearest' ? 'No return check' : config.reserve + '% reserve'
+    Sim.policyChanged(recording)
+      ? config.reserve + '% configured reserve'
+      : config.policy === 'nearest'
+        ? 'No return check'
+        : config.reserve + '% reserve'
   ].join('  ·  ');
   fraction = 0;
   selected = null;
@@ -123,7 +129,6 @@ $('policy').onchange = (e) => {
   if (state.time === state.end) saveRun();
   playback(resume);
 };
-$('seeds').innerHTML = Sim.seeds.map((n) => `<button value="${n}">${n}</button>`).join('');
 $('seeds').onclick = (e) => {
   if (e.target.value) restart({ ...state.config, seed: Number(e.target.value) }, playing);
 };
@@ -226,30 +231,71 @@ $('params').onsubmit = (e) => {
   restart(config);
 };
 
-function inspectAlert(id) {
-  modal('inspection');
-  Reports.alerts(state, id);
+function compareTraces(runs, id = 1) {
+  modal('investigate');
+  Reports.across(runs, id);
 }
-$('inspectAlerts').onclick = () =>
-  inspectAlert(state.robots.find((r) => r.id === selected)?.task ?? state.alerts.at(-1).id);
-$('alerts').onpointerdown =
-  $('detail').onclick =
-  $('log').onclick =
-    (event) => {
-      const mark = event.target.closest('[data-alert]');
-      if (mark) inspectAlert(Number(mark.dataset.alert));
-    };
-$('compare').onclick = () => {
-  modal('comparison');
-  Reports.benchmark(state.config, (failure) => {
-    $('comparison').onclose = null;
-    $('comparison').close();
+// History passes completed traces directly to compareTraces. Only live
+// comparisons can generate a workload or launch a new simulation.
+function bindComparisons() {
+  function scenarioFor(seed) {
+    return seed === state.config.seed ? state.scenario : Sim.scenario({ ...state.config, seed });
+  }
+  function compareAlert(seed, id = 1) {
+    const input = scenarioFor(seed);
+    const runs = Object.keys(Sim.policies).map((policy) => {
+      const sample = Sim.fromScenario(input, policy);
+      return Sim.seek(sample, sample.end);
+    });
+    compareTraces(runs, id);
+  }
+  function inspectAlert(id) {
+    modal('inspection');
+    $('crossAlert').hidden = Boolean(recording);
+    Reports.alerts(state, id, Sim.policyChanged(recording));
+  }
+  $('crossAlert').onclick = () => compareAlert(state.config.seed, Number($('alertChoice').value));
+  $('inspectAlerts').onclick = () =>
+    inspectAlert(state.robots.find((r) => r.id === selected)?.task ?? state.alerts.at(-1).id);
+  $('alerts').onpointerdown =
+    $('detail').onclick =
+    $('log').onclick =
+      (event) => {
+        const mark = event.target.closest('[data-alert]');
+        if (mark) inspectAlert(Number(mark.dataset.alert));
+      };
+
+  function openScenario(input, policy) {
+    for (const id of ['experiment', 'comparison']) {
+      if (!$(id).open) continue;
+      $(id).onclose = null;
+      $(id).close();
+    }
     if (document.body.classList.contains('focus')) $('expand').click();
-    restart({ ...state.config, seed: failure.seed, policy: 'nearest' }, false);
+    state = Sim.fromScenario(input, policy);
+    configure(false);
+  }
+  function openFailure(failure) {
+    openScenario(scenarioFor(failure.seed), 'nearest');
     seek(failure.start);
     selectRobot(failure.robot);
-  });
-};
+  }
+  $('compare').onclick = () => {
+    modal('comparison');
+    const { config } = state;
+    const seeds = Sim.seeds.includes(config.seed) ? Sim.seeds : [...Sim.seeds, config.seed];
+    const order = Sim.standardPolicies.includes(config.policy)
+      ? Sim.standardPolicies
+      : Object.keys(Sim.policies);
+    Reports.benchmark(config, Sim.compare(config, seeds, order), openFailure, compareAlert);
+  };
+  const openExperiment = ExperimentView.attach(fields, openScenario);
+  $('batchOpen').onclick = () => {
+    modal('experiment');
+    openExperiment(state.config);
+  };
+}
+bindComparisons();
 
 async function saveRun() {
   const run = state;
@@ -328,7 +374,7 @@ $('runs').onclick = async () => {
     load(
       checked().map((box) => box.value),
       (items) => {
-        Reports.saved(items);
+        Reports.saved(items, compareTraces);
         modal('comparison');
       }
     );
