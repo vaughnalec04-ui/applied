@@ -1,53 +1,77 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Dispatch · Warehouse simulator</title>
-  <link rel="stylesheet" href="styles.css">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23161913'/%3E%3Cpath fill='%23d0e889' d='M3 6h19l7 10-7 10H3l4-6h12l3-4-3-4H7z'/%3E%3C/svg%3E">
-  <script defer src="sim.js"></script>
-  <script defer src="history.js"></script>
-  <script defer src="floor.js"></script>
-  <script defer src="app.js"></script>
-</head>
-<body>
-  <header>
-    <div class="wrap mast">
-      <div class="brand">
-        <svg viewBox="0 0 42 34" width="40" height="34" fill="currentColor" aria-hidden="true">
-          <path d="M1 3h27L39 17 28 31H1l6-8h17l5-6-5-6H7z"/>
-          <path d="M3 14h18l2.5 3-2.5 3H3l2.5-3z"/>
-        </svg>
-        <h1>Dispatch</h1>
-        <span>Warehouse simulator</span>
-      </div>
-      <div class="actions">
-        <button id="runs" class="plain" title="Run history"><i data-icon="history"></i><span>Run history</span></button>
-        <button id="compare"><i data-icon="chart"></i>Compare policies</button>
-      </div>
-    </div>
-  </header>
-
-  <main class="wrap">
-    <div class="workspace">
-      <section class="mapPanel">
-        <div class="tools">
-          <label class="policyControl">Policy
-            <span class="select"><select id="policy" aria-label="Dispatch policy"></select></span>
-          </label>
-          <div class="seedControl"><span>Seed</span><div role="group" id="seeds" aria-label="Scenario seed"></div></div>
-          <button id="settings" aria-label="Parameters" title="Change simulation parameters"><i data-icon="sliders"></i><span>Parameters</span></button>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Dispatch · Warehouse simulator</title>
+    <link rel="stylesheet" href="styles.css" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23161913'/%3E%3Cpath fill='%23d0e889' d='M3 6h19l7 10-7 10H3l4-6h12l3-4-3-4H7z'/%3E%3C/svg%3E"
+    />
+    <script defer src="dispatch.js"></script>
+    <script defer src="sim.js"></script>
+    <script defer src="history.js"></script>
+    <script defer src="floor.js"></script>
+    <script defer src="view.js"></script>
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap mast">
+        <div class="brand">
+          <svg viewBox="0 0 42 34" width="40" height="34" fill="currentColor" aria-hidden="true">
+            <path d="M1 3h27L39 17 28 31H1l6-8h17l5-6-5-6H7z" />
+            <path d="M3 14h18l2.5 3-2.5 3H3l2.5-3z" />
+          </svg>
+          <h1>Dispatch</h1>
+          <span>Warehouse simulator</span>
         </div>
+        <div class="actions">
+          <button id="runs" aria-label="Run history" class="plain" title="Run history">
+            <i data-icon="history"></i><span>Run history</span>
+          </button>
+          <button id="compare"><i data-icon="chart"></i>Compare policies</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <div class="workspace">
+        <section class="mapPanel">
+          <div class="tools">
+            <label class="policyControl"
+              >Policy
+              <span class="select"><select id="policy" aria-label="Dispatch policy"></select></span>
+            </label>
+            <div class="seedControl">
+              <span>Seed</span>
+              <div role="group" id="seeds" aria-label="Scenario seed"></div>
+            </div>
+            <button id="settings" aria-label="Parameters" title="Change simulation parameters">
+              <i data-icon="sliders"></i><span>Parameters</span>
+            </button>
+          </div>
           <div id="map">
-            <svg viewBox="-18 -18 1086 546" id="floor" role="img" aria-label="Warehouse floor with two chargers, storage racks and moving robots">
+            <svg
+              viewBox="-18 -18 1086 546"
+              id="floor"
+              role="img"
+              aria-label="Warehouse floor with two chargers, storage racks and moving robots"
+            >
               <defs>
                 <pattern id="grid" width="30" height="30" patternUnits="userSpaceOnUse">
-                  <path d="M0 30V0H30" stroke="#dde2d9" stroke-width="1.2" fill="none"/>
-                  <circle r="1.9" fill="#c4cabf"/>
+                  <path d="M0 30V0H30" stroke="#dde2d9" stroke-width="1.2" fill="none" />
+                  <circle r="1.9" fill="#c4cabf" />
                 </pattern>
-                <pattern id="stripe" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-                  <rect width="4" height="10" fill="#929c7d" opacity=".55"/>
+                <pattern
+                  id="stripe"
+                  width="10"
+                  height="10"
+                  patternUnits="userSpaceOnUse"
+                  patternTransform="rotate(45)"
+                >
+                  <rect width="4" height="10" fill="#929c7d" opacity=".55" />
                 </pattern>
               </defs>
               <g id="structure"></g>
@@ -57,95 +81,162 @@
             </svg>
             <div id="tip" hidden></div>
           </div>
-        <div class="caption">
-          <div class="legend">
-            <span><b class="unit"></b>Robot</span><span><b class="alert"></b>Alert</span>
-            <span><i data-icon="bolt"></i>Charger</span>
+          <div class="caption">
+            <div class="legend">
+              <span><b class="unit"></b>Robot</span><span><b class="alert"></b>Alert</span>
+              <span><i data-icon="bolt"></i>Charger</span>
+            </div>
+            <button id="about" class="plain" title="Model notes" aria-label="Model notes">
+              <i data-icon="info"></i><span>Model notes</span>
+            </button>
+            <button id="expand" class="plain icon" title="Expand map" aria-label="Expand map">
+              <i data-icon="expand"></i>
+            </button>
           </div>
-          <button id="about" class="plain" title="Model notes" aria-label="Model notes"><i data-icon="info"></i><span>Model notes</span></button>
-          <button id="expand" class="plain icon" title="Expand map" aria-label="Expand map"><i data-icon="expand"></i></button>
-        </div>
-        <div class="transport">
-          <button id="reset" title="Restart at 00:00" aria-label="Restart" class="plain icon"><i data-icon="reset"></i></button>
-          <button id="play" class="primary"></button>
-          <button id="step" title="Step one second" aria-label="Step one second" class="plain icon"><i data-icon="step"></i></button>
-          <div class="timeline">
-            <time id="clock">00:00</time>
-            <input type="range" id="seek" min="0" value="0" aria-label="Run time in seconds">
-            <time id="total">10:00</time>
+          <div class="transport">
+            <button id="reset" title="Restart at 00:00" aria-label="Restart" class="plain icon">
+              <i data-icon="reset"></i>
+            </button>
+            <button id="play" class="primary"></button>
+            <button id="step" title="Step one second" aria-label="Step one second" class="plain icon">
+              <i data-icon="step"></i>
+            </button>
+            <div class="timeline">
+              <time id="clock">00:00</time>
+              <input type="range" id="seek" min="0" value="0" aria-label="Run time in seconds" />
+              <time id="total">10:00</time>
+            </div>
+            <label class="select"
+              ><select id="speed" aria-label="Playback speed">
+                <option value="1">1×</option>
+                <option value="2" selected>2×</option>
+                <option value="5">5×</option>
+                <option value="10">10×</option>
+                <option value="30">30×</option>
+              </select></label
+            >
+            <span id="status" class="sr" role="status"></span>
           </div>
-          <label class="select"><select id="speed" aria-label="Playback speed">
-            <option value="1">1×</option><option value="2" selected>2×</option><option value="5">5×</option>
-            <option value="10">10×</option><option value="30">30×</option>
-          </select></label>
-          <span id="status" class="sr" role="status"></span>
-        </div>
-      </section>
-
-      <aside>
-        <section id="fleetPanel">
-          <div class="sectionHead"><h2>Fleet</h2><span id="count"></span></div>
-          <div id="rows"></div>
         </section>
-        <section id="history">
-          <div class="sectionHead">
-            <h2 id="logTitle">Run summary</h2>
-            <button class="plain" id="toggleLog">Activity</button>
-            <button class="plain icon" id="clear" title="Show all robots" aria-label="Show all robots" hidden><i data-icon="close"></i></button>
-          </div>
-          <div id="stats" aria-label="Run totals"></div>
-          <div id="detail" hidden></div>
-          <div id="log" hidden></div>
-        </section>
-      </aside>
-    </div>
-    <footer>
-      <div class="context" id="context"></div>
-      <span id="notice" role="status"></span>
-      <button id="save"><i data-icon="save"></i>Save run</button>
-    </footer>
-  </main>
 
-  <dialog id="archive">
-    <div class="sectionHead"><h2>Run history</h2><button class="plain icon" data-close aria-label="Close"><i data-icon="close"></i></button></div>
-    <div class="copy">
-      <p id="storageNote"></p>
-      <div id="saved"></div>
-    </div>
-  </dialog>
-  <dialog id="parameters">
-    <form id="params">
-      <div class="sectionHead"><h2>Parameters</h2><button class="plain icon" type="button" data-close aria-label="Close"><i data-icon="close"></i></button></div>
-      <div id="fields"></div>
-      <div class="dialogFoot">
-        <button class="plain" type="button" id="defaults">Reset defaults</button>
-        <button class="primary" type="submit">Apply &amp; restart</button>
+        <aside>
+          <section id="fleetPanel">
+            <div class="sectionHead">
+              <h2>Fleet</h2>
+              <span id="count"></span>
+            </div>
+            <div id="rows"></div>
+          </section>
+          <section id="history">
+            <div class="sectionHead">
+              <h2 id="logTitle">Run summary</h2>
+              <button class="plain" id="toggleLog">Activity</button>
+              <button
+                class="plain icon"
+                id="clear"
+                title="Show all robots"
+                aria-label="Show all robots"
+                hidden
+              >
+                <i data-icon="close"></i>
+              </button>
+            </div>
+            <div id="stats" aria-label="Run totals"></div>
+            <div id="detail" hidden></div>
+            <div id="log" hidden></div>
+          </section>
+        </aside>
       </div>
-    </form>
-  </dialog>
-  <dialog id="notes">
-    <div class="sectionHead"><h2>Model notes</h2><button class="plain icon" data-close aria-label="Close"><i data-icon="close"></i></button></div>
-    <div class="copy">
-      <h3>One tick per second</h3>
-      <p>Robots move one cell per second around fixed racks. Inspection takes 6 seconds and uses 3 battery points. Docks restore 5 points per second. Robots can share cells and chargers. They wait in place when idle. Reports that no robot can reach within budget stay open. A blocked aisle is a report to check and does not alter the map.</p>
-      <h3>What the dispatcher sees</h3>
-      <p>Each nonempty run starts with five reports and generates more at random intervals. A rate of zero starts an empty run. The dispatcher gets a location, time, severity and noisy sensor score. Only inspection reveals whether a report is real.</p>
-      <h3>Assignment rules</h3>
-      <p><strong>Nearest</strong> takes the shortest available route. <strong>Battery-aware</strong> also requires enough charge to inspect, reach a dock and keep the reserve. <strong>Priority</strong> keeps that check and weighs severity, sensor score and wait time against distance.</p>
-      <p><strong>Robot auction</strong> lets each robot bid on its preferred feasible job. A coordinator awards each job to the highest bidder. Robots that lose bid again on the remaining jobs. Equal bids go to the lower robot ID.</p>
-      <p>Idle robots at 25% or below return to charge. With no work left they top up below 55%. Select a robot to see its assignment and charge estimate. Switching policy replays to the same second. A different seed starts a new run.</p>
-      <h3>Reading the totals</h3>
-      <p>Open alerts include inspections in progress. Mean response measures time from report to confirmation for real incidents only. Energy counts movement and inspection, including trips back to charge. One full battery equals 100 points.</p>
-    </div>
-  </dialog>
-  <dialog id="comparison">
-    <div class="sectionHead"><h2>Compare policies</h2><button class="plain icon" data-close aria-label="Close"><i data-icon="close"></i></button></div>
-    <div class="copy">
-      <div id="scope"></div>
-      <div id="results"></div>
-      <div id="failure" hidden></div>
-      <p>All policies receive the same reports. Mean time includes only confirmed incidents. Energy is measured in battery points. A full charge is 100 points.</p>
-    </div>
-  </dialog>
-</body>
+      <footer>
+        <div class="context" id="context"></div>
+        <span id="notice" role="status"></span>
+        <button id="save"><i data-icon="save"></i>Save run</button>
+      </footer>
+    </main>
+
+    <dialog id="archive">
+      <div class="sectionHead">
+        <h2>Run history</h2>
+        <button class="plain icon" data-close aria-label="Close"><i data-icon="close"></i></button>
+      </div>
+      <div class="copy">
+        <p id="storageNote"></p>
+        <div id="saved"></div>
+      </div>
+    </dialog>
+    <dialog id="parameters">
+      <form id="params">
+        <div class="sectionHead">
+          <h2>Parameters</h2>
+          <button class="plain icon" type="button" data-close aria-label="Close">
+            <i data-icon="close"></i>
+          </button>
+        </div>
+        <div id="fields"></div>
+        <div class="dialogFoot">
+          <button class="plain" type="button" id="defaults">Reset defaults</button>
+          <button class="primary" type="submit">Apply &amp; restart</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="notes">
+      <div class="sectionHead">
+        <h2>Model notes</h2>
+        <button class="plain icon" data-close aria-label="Close"><i data-icon="close"></i></button>
+      </div>
+      <div class="copy">
+        <h3>One tick per second</h3>
+        <p>
+          Robots move one cell per second around fixed racks. Inspection takes 6 seconds and uses 3 battery
+          points. Docks restore 5 points per second. Robots can share cells and chargers. They wait in place
+          when idle. Reports that no robot can reach within budget stay open. A blocked aisle is a report to
+          check and does not alter the map.
+        </p>
+        <h3>What the dispatcher sees</h3>
+        <p>
+          Each nonempty run starts with five reports and generates more at random intervals. A rate of zero
+          starts an empty run. The dispatcher gets a location, time, severity and noisy sensor score. Only
+          inspection reveals whether a report is real.
+        </p>
+        <h3>Assignment rules</h3>
+        <p>
+          <strong>Nearest</strong> takes the shortest available route. <strong>Battery-aware</strong> also
+          requires enough charge to inspect, reach a dock and keep the reserve.
+          <strong>Priority</strong> keeps that check and weighs severity, sensor score and wait time against
+          distance.
+        </p>
+        <p>
+          <strong>Robot auction</strong> lets each robot bid on its preferred feasible job. A coordinator
+          awards each job to the highest bidder. Robots that lose bid again on the remaining jobs. Equal
+          bids go to the lower robot ID.
+        </p>
+        <p>
+          Idle robots at 25% or below return to charge. With no work left they top up below 55%. Select a
+          robot to see its assignment and charge estimate. Switching policy replays to the same second. A
+          different seed starts a new run.
+        </p>
+        <h3>Reading the totals</h3>
+        <p>
+          Open alerts include inspections in progress. Mean response measures time from report to
+          confirmation for real incidents only. Energy counts movement and inspection, including trips back
+          to charge. One full battery equals 100 points.
+        </p>
+      </div>
+    </dialog>
+    <dialog id="comparison">
+      <div class="sectionHead">
+        <h2>Compare policies</h2>
+        <button class="plain icon" data-close aria-label="Close"><i data-icon="close"></i></button>
+      </div>
+      <div class="copy">
+        <div id="scope"></div>
+        <div id="results"></div>
+        <div id="failure" hidden></div>
+        <p>
+          All policies receive the same reports. Mean time includes only confirmed incidents. Energy is
+          measured in battery points. A full charge is 100 points.
+        </p>
+      </div>
+    </dialog>
+  </body>
 </html>

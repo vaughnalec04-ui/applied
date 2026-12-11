@@ -1,12 +1,12 @@
+/* global Sim */
 // Store the inputs and a result snapshot. Replaying a matching version regenerates
 // the entire workload from config.seed, independent of the browser frame rate.
 const RunStore = (() => {
-  const modelVersion = '1.0';
-  const versions = { nearest: '1.0', battery: '1.0', priority: '1.0', auction: '1.0' };
-  const policyVersion = (policy) => versions[policy];
+  const { modelVersion, policyVersions } = Sim;
   let db,
     opening,
     sequence = 0;
+  const maxRecent = 50;
   let recent = [];
 
   function valid(record) {
@@ -17,7 +17,7 @@ const RunStore = (() => {
       Number.isSafeInteger(createdAt) &&
       Math.abs(createdAt) <= 8640000000000000 &&
       typeof config?.policy === 'string' &&
-      Object.hasOwn(versions, config.policy) &&
+      Object.hasOwn(policyVersions, config.policy) &&
       Object.keys(Sim.defaults).every((key) => key === 'policy' || Number.isFinite(config[key])) &&
       Number.isInteger(time) &&
       time >= 0 &&
@@ -36,18 +36,12 @@ const RunStore = (() => {
   }
 
   function compatible(record) {
-    if (
-      !valid(record) ||
-      record.modelVersion !== modelVersion ||
-      record.policyVersion !== policyVersion(record.config.policy)
-    )
-      return false;
-    try {
-      Sim.create(record.config); // Keep the simulator's parameter checks authoritative.
-      return true;
-    } catch {
-      return false;
-    }
+    return (
+      valid(record) &&
+      record.modelVersion === modelVersion &&
+      record.policyVersion === policyVersions[record.config.policy] &&
+      Sim.validConfig(record.config)
+    );
   }
 
   function fallback() {
@@ -92,7 +86,7 @@ const RunStore = (() => {
         const cursor = request.result;
         if (!cursor) return;
         if (valid(cursor.value)) records.push(cursor.value);
-        if (records.length < 50) cursor.continue();
+        if (records.length < maxRecent) cursor.continue();
       };
     });
     if (db) recent = records;
@@ -108,7 +102,7 @@ const RunStore = (() => {
         [createdAt, ++sequence, Math.random().toString(36).slice(2)].join('-'),
       createdAt,
       modelVersion,
-      policyVersion: policyVersion(state.config.policy),
+      policyVersion: policyVersions[state.config.policy],
       config: { ...state.config },
       time: state.time,
       end: state.end,
@@ -116,23 +110,15 @@ const RunStore = (() => {
       firstFailure: state.firstFailure && { ...state.firstFailure }
     };
     await transaction('readwrite', (store) => store.add(record));
-    recent = [record, ...recent.filter((item) => item.id !== record.id)].slice(0, 50);
+    recent = [record, ...recent.filter((item) => item.id !== record.id)].slice(0, maxRecent);
     return structuredClone(record);
-  }
-
-  async function remove(id) {
-    await transaction('readwrite', (store) => store.delete(id));
-    recent = recent.filter((item) => item.id !== id);
   }
 
   return {
     init,
     list,
     save,
-    remove,
     compatible,
-    modelVersion,
-    policyVersion,
     get persistent() {
       return Boolean(db);
     }

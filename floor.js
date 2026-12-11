@@ -1,3 +1,4 @@
+/* global Sim */
 // All drawing positions come from simulation cells. Interpolation, halo sizes
 // and offsets for co-located vehicles are purely visual.
 const Floor = (() => {

@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const {
   create,
   step,
+  seek,
   metrics,
   seeds,
   policies,
@@ -72,13 +73,20 @@ test('robots bid on one job at a time and rebid only after losing', () => {
   const config = { ...defaults, policy: 'auction' };
   const robots = [3, 2, 1].map((id) => ({ id, cell: docks[0], battery: id === 1 ? 70 : 100 }));
   const jobs = [1, 2].map((id) => ({
-    id, cell: docks[0] + id, severity: id === 1 ? 3 : 1, confidence: 80, time: 0
+    id,
+    cell: docks[0] + id,
+    severity: id === 1 ? 3 : 1,
+    confidence: 80,
+    time: 0
   }));
   const winners = assign(robots, jobs, config, 0);
   // R2 beats R1 on charge and R3 on the ID tie-break. R3 wins the remaining job.
   assert.deepEqual(
     winners.map(({ robot, alert, trip }) => [robot, alert, trip.round, trip.competingBids]),
-    [[2, 1, 1, 2], [3, 2, 2, 1]]
+    [
+      [2, 1, 1, 2],
+      [3, 2, 2, 1]
+    ]
   );
   assert.deepEqual(assign([...robots].reverse(), [...jobs].reverse(), config, 0), winners);
 });
@@ -94,21 +102,6 @@ test('one half-point below the reserve disqualifies an otherwise identical trip'
     const low = { ...r, battery: r.battery - 0.5 };
     assert.deepEqual(assign([low], [a], config, 0), []);
     assert.equal(assign([low], [a], { ...config, policy: 'nearest' }, 0).length, 1);
-  }
-});
-
-test('an overloaded fleet preserves the return budget at each tick', () => {
-  for (const policy of ['battery', 'priority', 'auction']) {
-    const s = create({ policy, rate: 24, drain: 3, reserve: 20, duration: 5 });
-    while (step(s)) {
-      for (const r of s.robots) {
-        const goal = r.path.at(-1) ?? r.cell;
-        const travel = r.path.length + distance(goal, dock(goal));
-        const inspection = r.task === null ? 0 : r.left * scanDrain;
-        assert.ok(r.battery >= travel * s.config.drain + inspection + s.config.reserve);
-        assert.notEqual(r.mode, 'stranded');
-      }
-    }
   }
 });
 
@@ -135,7 +128,7 @@ test('a failed trip replays at the same decision point under both policies', () 
 
 test('sensor truth is hidden until inspection and does not steer assignments', () => {
   const runs = [0, 100].map((falseRate) => create({ falseRate, policy: 'priority', duration: 2 }));
-  for (const s of runs) while (step(s)) {}
+  for (const s of runs) while (s.time < s.end) step(s);
   assert.deepEqual(runs[0].robots, runs[1].robots);
   const real = metrics(runs[0]),
     falseOnly = metrics(runs[1]);
@@ -167,4 +160,46 @@ test('invalid runs fail immediately instead of stalling the clock', () => {
   ]) {
     assert.throws(() => create(config), RangeError);
   }
+});
+
+test('seeking backward and forward restores every robot, assignment and event', () => {
+  for (const policy of Object.keys(policies)) {
+    const start = create({ policy });
+    const checkpoint = structuredClone(seek(start, 83));
+    const end = seek(start, start.end);
+    assert.deepEqual(seek(end, 83), checkpoint);
+    const earlier = seek(end, 21);
+    assert.deepEqual(seek(earlier, 83), checkpoint);
+  }
+});
+
+test('reserve invariant across fleet size, demand, travel cost and charge margin', () => {
+  function check(config) {
+    const run = create({ ...config, duration: 5 });
+    while (step(run)) {
+      for (const robot of run.robots) {
+        const goal = robot.path.at(-1) ?? robot.cell;
+        const cells = robot.path.length + distance(goal, dock(goal));
+        const scan = robot.task === null ? 0 : robot.left * scanDrain;
+        const remaining = robot.battery - scan - cells * config.drain;
+        if (robot.mode === 'stranded' || remaining < config.reserve) {
+          assert.fail(JSON.stringify({ config, time: run.time, robot, remaining }));
+        }
+      }
+    }
+  }
+
+  const axes = {
+    seed: seeds,
+    policy: ['battery', 'priority', 'auction'],
+    fleet: [1, 2, 6, 8],
+    rate: [0, 8, 24],
+    drain: [0.5, 1.5, 3],
+    reserve: [0, 10, 30]
+  };
+  let scenarios = [{}];
+  for (const [key, values] of Object.entries(axes)) {
+    scenarios = scenarios.flatMap((scenario) => values.map((value) => ({ ...scenario, [key]: value })));
+  }
+  for (const scenario of scenarios) check(scenario);
 });
